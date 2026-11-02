@@ -1,5 +1,5 @@
 const API_CONFIG = {
-  BASE_URL: "https://script.google.com/macros/s/AKfycby9of2wKZTZHJP2uwLsvZRTVI9uta_SZMr2SaOu2CZEIkl8T33aZmaUfvW6j-pvn81u/exec"
+  BASE_URL: "https://script.google.com/macros/s/AKfycbxZIjVCtj6Bm1z4rT5tytPD4jaCFveshnyPWxfx64RE_OUzJ1ljYKmRfnqIchb-vVs/exec"
 };
 
 
