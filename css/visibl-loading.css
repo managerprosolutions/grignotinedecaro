@@ -1,0 +1,383 @@
+/* ===========================================================
+   VISIBL ERP — Loader global central
+   Drop-in replacement pour VisiblLoading.start/stop/wrap
+=========================================================== */
+
+:root {
+  --vl-blue: #377cf7;
+  --vl-blue2: #5d67f6;
+  --vl-cyan: #2bd4df;
+  --vl-purple: #8b5cf6;
+  --vl-text: #0f172a;
+  --vl-muted: #64748b;
+}
+
+/* Overlay plein écran */
+#visibl-central-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, .50);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .22s ease, visibility .22s ease;
+}
+
+#visibl-central-loader.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+}
+
+/* Carte */
+#visibl-central-loader .vl-card {
+  position: relative;
+  width: min(470px, calc(100vw - 30px));
+  overflow: hidden;
+  padding: 28px 28px 24px;
+  border: 1px solid rgba(148, 163, 184, .22);
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 15% 10%, rgba(55,124,247,.13), transparent 33%),
+    radial-gradient(circle at 90% 25%, rgba(139,92,246,.11), transparent 31%),
+    rgba(255,255,255,.97);
+  box-shadow:
+    0 32px 90px rgba(15,23,42,.28),
+    0 8px 26px rgba(55,124,247,.10);
+  transform: translateY(12px) scale(.97);
+  transition: transform .28s cubic-bezier(.2,.8,.2,1);
+}
+
+#visibl-central-loader.is-visible .vl-card {
+  transform: translateY(0) scale(1);
+}
+
+#visibl-central-loader .vl-glow {
+  position: absolute;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  filter: blur(36px);
+  opacity: .18;
+  pointer-events: none;
+}
+#visibl-central-loader .vl-glow-a {
+  top: -70px; left: -55px; background: var(--vl-blue);
+}
+#visibl-central-loader .vl-glow-b {
+  right: -70px; bottom: -70px; background: var(--vl-purple);
+}
+
+/* Marque */
+#visibl-central-loader .vl-brand {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+
+#visibl-central-loader .vl-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 24px;
+}
+#visibl-central-loader .vl-bars i {
+  display: block;
+  width: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--vl-cyan), var(--vl-blue));
+}
+#visibl-central-loader .vl-bars i:nth-child(1){height:9px}
+#visibl-central-loader .vl-bars i:nth-child(2){height:16px}
+#visibl-central-loader .vl-bars i:nth-child(3){height:23px}
+
+#visibl-central-loader .vl-brand-main {
+  color: #0b1f44;
+  font-size: 25px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: .02em;
+}
+#visibl-central-loader .vl-brand-sub {
+  display: block;
+  margin-top: 3px;
+  color: #6073a6;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .36em;
+}
+
+/* Animation centrale */
+#visibl-central-loader .vl-orbit-wrap {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  margin: 0 auto 12px;
+}
+
+#visibl-central-loader .vl-orbit {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(55,124,247,.12);
+  animation: vlRotate 2.2s linear infinite;
+}
+#visibl-central-loader .vl-orbit::before,
+#visibl-central-loader .vl-orbit::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+#visibl-central-loader .vl-orbit::before {
+  width: 11px;
+  height: 11px;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, var(--vl-blue), var(--vl-cyan));
+  box-shadow: 0 0 20px rgba(55,124,247,.45);
+}
+#visibl-central-loader .vl-orbit::after {
+  width: 7px;
+  height: 7px;
+  right: 6px;
+  bottom: 18px;
+  background: var(--vl-purple);
+  box-shadow: 0 0 16px rgba(139,92,246,.40);
+}
+
+#visibl-central-loader .vl-ring {
+  position: absolute;
+  inset: 13px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 20deg,
+    var(--vl-blue) 0 15%,
+    var(--vl-cyan) 15% 28%,
+    transparent 28% 57%,
+    var(--vl-purple) 57% 74%,
+    transparent 74% 100%
+  );
+  -webkit-mask: radial-gradient(circle, transparent 63%, #000 64%);
+  mask: radial-gradient(circle, transparent 63%, #000 64%);
+  animation: vlRotateReverse 1.55s linear infinite;
+}
+
+#visibl-central-loader .vl-icon-box {
+  position: absolute;
+  inset: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(255,255,255,.99), rgba(239,246,255,.98));
+  box-shadow:
+    0 16px 36px rgba(55,124,247,.18),
+    inset 0 0 0 1px rgba(55,124,247,.08);
+  animation: vlFloat 2.3s ease-in-out infinite;
+}
+
+#visibl-central-loader .vl-icon {
+  font-size: 40px;
+  line-height: 1;
+  font-family: "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif;
+}
+
+/* Textes */
+#visibl-central-loader .vl-title {
+  margin: 0;
+  color: var(--vl-text);
+  text-align: center;
+  font-size: clamp(21px, 3vw, 27px);
+  line-height: 1.2;
+  font-weight: 900;
+}
+
+#visibl-central-loader .vl-message {
+  max-width: 370px;
+  margin: 8px auto 0;
+  color: var(--vl-muted);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* Progression */
+#visibl-central-loader .vl-progress {
+  position: relative;
+  width: min(260px, 72%);
+  height: 5px;
+  margin: 19px auto 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2f7;
+}
+#visibl-central-loader .vl-progress::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--vl-blue), var(--vl-cyan), var(--vl-purple));
+  animation: vlProgress 1.25s ease-in-out infinite;
+}
+
+#visibl-central-loader .vl-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+#visibl-central-loader .vl-dots i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vl-blue);
+  animation: vlDot 1s ease-in-out infinite;
+}
+#visibl-central-loader .vl-dots i:nth-child(2){
+  animation-delay:.15s; background:var(--vl-blue2);
+}
+#visibl-central-loader .vl-dots i:nth-child(3){
+  animation-delay:.30s; background:var(--vl-purple);
+}
+
+/* Conseil */
+#visibl-central-loader .vl-tip {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 21px;
+  padding: 11px 13px;
+  border: 1px solid rgba(55,124,247,.12);
+  border-radius: 15px;
+  background: linear-gradient(135deg, rgba(239,246,255,.9), rgba(245,243,255,.9));
+}
+#visibl-central-loader .vl-tip-icon {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  flex: 0 0 33px;
+  border-radius: 10px;
+  background: rgba(255,255,255,.9);
+  color: var(--vl-blue);
+  font-size: 17px;
+  box-shadow: 0 5px 13px rgba(55,124,247,.09);
+}
+#visibl-central-loader .vl-tip-text {
+  color: #53627b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#visibl-central-loader .vl-footer {
+  margin-top: 16px;
+  text-align: center;
+}
+#visibl-central-loader .vl-footer strong {
+  display: block;
+  color: #5067a1;
+  font-size: 11px;
+  letter-spacing: .16em;
+}
+#visibl-central-loader .vl-footer span {
+  display: block;
+  margin-top: 4px;
+  color: #8a97ae;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .20em;
+}
+
+/* Skeleton conservé pour compatibilité avec les modules existants */
+.visibl-loading-scope.is-loading [data-kpi-value] {
+  position: relative;
+  color: transparent !important;
+  min-width: 64px;
+  min-height: 22px;
+  display: inline-block;
+}
+.visibl-loading-scope.is-loading [data-kpi-value]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: min(110px,85%);
+  height: 16px;
+  transform: translateY(-50%);
+  border-radius: 8px;
+  background: linear-gradient(90deg,#edf1f7 25%,#f7f9fc 42%,#edf1f7 60%);
+  background-size: 220% 100%;
+  animation: vlShimmer 1.35s linear infinite;
+}
+.visibl-skeleton-row td {
+  padding-top: 13px !important;
+  padding-bottom: 13px !important;
+}
+.visibl-skeleton-cell {
+  display: block;
+  height: 12px;
+  border-radius: 7px;
+  background: linear-gradient(90deg,#edf1f7 25%,#f7f9fc 42%,#edf1f7 60%);
+  background-size: 220% 100%;
+  animation: vlShimmer 1.35s linear infinite;
+}
+.visibl-skeleton-row td:nth-child(2n) .visibl-skeleton-cell{width:72%}
+.visibl-skeleton-row td:nth-child(3n) .visibl-skeleton-cell{width:54%}
+
+@keyframes vlRotate { to { transform: rotate(360deg); } }
+@keyframes vlRotateReverse { to { transform: rotate(-360deg); } }
+@keyframes vlFloat {
+  0%,100% { transform:translateY(0) scale(1); }
+  50% { transform:translateY(-5px) scale(1.02); }
+}
+@keyframes vlProgress {
+  0% { left:-44%; }
+  55% { left:52%; }
+  100% { left:105%; }
+}
+@keyframes vlDot {
+  0%,100% { transform:translateY(0) scale(.9); opacity:.45; }
+  50% { transform:translateY(-4px) scale(1.15); opacity:1; }
+}
+@keyframes vlShimmer {
+  0% { background-position:120% 0; }
+  100% { background-position:-120% 0; }
+}
+
+@media (max-width:560px) {
+  #visibl-central-loader { padding:12px; }
+  #visibl-central-loader .vl-card {
+    padding:23px 17px 20px;
+    border-radius:22px;
+  }
+  #visibl-central-loader .vl-orbit-wrap {
+    width:128px; height:128px;
+  }
+  #visibl-central-loader .vl-icon-box { inset:29px; }
+  #visibl-central-loader .vl-icon { font-size:34px; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  #visibl-central-loader *,
+  #visibl-central-loader *::before,
+  #visibl-central-loader *::after,
+  .visibl-skeleton-cell,
+  .visibl-loading-scope.is-loading [data-kpi-value]::after {
+    animation:none !important;
+    transition:none !important;
+  }
+}

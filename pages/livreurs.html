@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+
+<!-- VISIBL COMMON PATCH: anti-flash session -->
+<style id="visibl-common-auth-guard">
+html.visibl-auth-pending body{visibility:hidden!important}
+</style>
+<script id="visibl-common-auth-guard-script">
+(function(){
+  document.documentElement.classList.add("visibl-auth-pending");
+  try{
+    const raw=localStorage.getItem("visibl_user");
+    if(!raw){location.replace("connexion.html");return;}
+    const u=JSON.parse(raw);
+    if(!u||typeof u!=="object"){localStorage.removeItem("visibl_user");location.replace("connexion.html");return;}
+    /* Le contenu reste masqué : livreurs.js lèvera le verrou après requireAuth(). */
+  }catch(e){
+    localStorage.removeItem("visibl_user");
+    location.replace("connexion.html");
+  }
+})();
+</script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Livreurs</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/livreurs.css">
+    <link rel="stylesheet" href="../css/visibl-loading.css">
+    <link rel="stylesheet" href="../css/kpi.css">
+    <link rel="stylesheet" href="../css/header.css">
+
+    <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    >
+</head>
+
+<body>
+
+<div class="container">
+
+    <!-- =====================================================
+         SIDEBAR
+    ====================================================== -->
+    <aside id="sidebar" class="sidebar">
+
+        <button
+            id="sidebar-close"
+            class="sidebar-close"
+            type="button"
+            aria-label="Fermer le menu"
+        >
+            ✖
+        </button>
+
+        <a href="dashboard.html" class="logo">
+            <img src="../logo-vizibl.png" alt="Logo VISIBL">
+        </a>
+
+        <nav>
+            <ul>
+
+                <li>
+                    <a href="dashboard.html" class="nav-link">
+                        📊 Tableau de bord
+                    </a>
+                </li>
+
+                <li class="menu-category">
+
+                    <a href="#" class="nav-link category-title">
+                        <span>🛒 Commercial</span>
+                        <span class="arrow">▼</span>
+                    </a>
+
+                    <ul class="submenu">
+
+                        <li>
+                            <a href="ventes.html" class="nav-link">
+                                Ventes
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="commandes.html" class="nav-link">
+                                Commandes
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="clients.html" class="nav-link">
+                                Clients
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="livraisons.html" class="nav-link">
+                                Livraisons
+                            </a>
+                        </li>
+
+                        <li>
+                            <a
+                                href="livreurs.html"
+                                class="nav-link active"
+                                aria-current="page"
+                            >
+                                Livreurs
+                            </a>
+                        </li>
+
+                    </ul>
+
+                </li>
+
+                <li class="menu-category">
+
+                    <a href="#" class="nav-link category-title">
+                        <span>📦 Stock & Approvisionnement</span>
+                        <span class="arrow">▼</span>
+                    </a>
+
+                    <ul class="submenu">
+
+                        <li>
+                            <a href="produits.html" class="nav-link">
+                                Produits
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="stock.html" class="nav-link">
+                                Stock
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="mouvement_stock.html" class="nav-link">
+                                Mouvements de stock
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="approvisionnements.html" class="nav-link">
+                                Approvisionnements
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="fournisseurs.html" class="nav-link">
+                                Fournisseurs
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="transitaires.html" class="nav-link">
+                                Transitaires
+                            </a>
+                        </li>
+
+                    </ul>
+
+                </li>
+
+                <li class="menu-category">
+
+                    <a href="#" class="nav-link category-title">
+                        <span>💰 Finance</span>
+                        <span class="arrow">▼</span>
+                    </a>
+
+                    <ul class="submenu">
+
+                        <li>
+                            <a href="caisse.html" class="nav-link">
+                                Caisse
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="paiements.html" class="nav-link">
+                                Paiements
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="factures.html" class="nav-link">
+                                Factures
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="comptabilite.html" class="nav-link">
+                                Comptabilité
+                            </a>
+                        </li>
+
+                    </ul>
+
+                </li>
+
+                <li>
+                    <a href="rapports.html" class="nav-link">
+                        📈 Rapports
+                    </a>
+                </li>
+
+                <li>
+                    <a href="parametres.html" class="nav-link">
+                        ⚙️ Paramètres
+                    </a>
+                </li>
+
+            </ul>
+        </nav>
+
+    </aside>
+
+
+    <!-- =====================================================
+         CONTENU PRINCIPAL
+    ====================================================== -->
+    <main class="main-content">
+        <!-- ===== Header global VISIBL ===== -->
+        <header class="header visibl-header" data-visibl-header>
+            <div class="header-left visibl-header-left">
+                <a href="dashboard.html" class="visibl-header-brand" aria-label="Accueil VISIBL">
+                    <img src="../logo-vizibl.png" alt="VISIBL">
+                </a>
+                <span class="visibl-header-separator" aria-hidden="true"></span>
+                <h2 class="visibl-header-page-title">Livreurs</h2>
+            </div>
+
+            <div class="header-right visibl-header-right">
+                <div class="search-box visibl-search" data-header-panel="search">
+                    <button class="visibl-header-btn visibl-mobile-search-btn" id="mobile-search-btn" type="button" aria-label="Rechercher" aria-expanded="false">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </button>
+                    <div class="search-container visibl-search-container">
+                        <i class="fa-solid fa-magnifying-glass visibl-search-icon" aria-hidden="true"></i>
+                        <input type="text" class="search-input visibl-search-input" id="header-drivers-search-input" placeholder="Rechercher un livreur..." autocomplete="off">
+                        <button class="search-btn visibl-search-submit" id="header-drivers-search-btn" type="button" aria-label="Lancer la recherche">
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="header-icons visibl-header-actions">
+                    <div class="notification-menu visibl-header-menu" data-header-panel="notifications">
+                        <button id="notification-button" class="visibl-header-btn visibl-notification-btn notifications" type="button" aria-label="Afficher les notifications" aria-expanded="false">
+                            <span class="visibl-action-icon visibl-action-icon-notification" aria-hidden="true"><i class="fa-regular fa-bell"></i></span>
+                            <span class="notification-badge" hidden>0</span>
+                        </button>
+                        <div id="notification-panel" class="notification-panel visibl-header-dropdown visibl-notification-panel" hidden>
+                            <div class="notification-panel-header">
+                                <div><span class="visibl-dropdown-kicker">Centre d’activité</span><h3>Notifications</h3></div>
+                                <span class="visibl-live-dot" aria-hidden="true"></span>
+                            </div>
+                            <div class="notification-empty-state">
+                                <span class="visibl-empty-icon" aria-hidden="true"><i class="fa-regular fa-bell"></i></span>
+                                <p>Aucune notification pour le moment.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="visibl-profile-menu visibl-header-menu" data-header-panel="profile">
+                        <button id="profile-button" class="visibl-header-btn visibl-profile-btn" type="button" aria-label="Ouvrir le profil" aria-expanded="false">
+                            <span class="visibl-action-icon visibl-action-icon-profile" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
+                        </button>
+                        <div id="profile-panel" class="visibl-header-dropdown visibl-profile-panel" hidden>
+                            <div class="visibl-profile-heading">
+                                <span class="visibl-profile-avatar"><i class="fa-regular fa-user"></i></span>
+                                <div><strong>Mon profil</strong><small>Compte VISIBL</small></div>
+                            </div>
+                            <a href="moncompte.html"><i class="fa-regular fa-user"></i><span>Mon compte</span></a>
+                            <hr>
+                            <a href="#" class="logout" id="logout-button"><i class="fa-solid fa-arrow-right-from-bracket"></i><span>Déconnexion</span></a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+
+        <!-- =================================================
+             PAGE LIVREURS
+        ================================================== -->
+        <section class="content">
+
+            <div class="welcome-section">
+
+                <div>
+                    <h2>Gestion des livreurs</h2>
+                </div>
+
+                <button
+                    class="btn-primary"
+                    id="new-driver-btn"
+                    type="button"
+                >
+                    ➕ Nouveau livreur
+                </button>
+
+            </div>
+            <!-- ===== KPI Livreurs — composant global VISIBL ===== -->
+            <div class="visibl-kpi-grid drivers-kpi-grid">
+                <article class="visibl-kpi-card is-loading" data-kpi-id="drivers-total" data-theme="blue">
+                    <div class="visibl-kpi-top"><div class="visibl-kpi-icon" aria-hidden="true"><i class="fa-solid fa-truck-fast"></i></div><div class="visibl-kpi-trend" data-kpi-trend hidden></div></div>
+                    <div class="visibl-kpi-label" data-kpi-label>Total livreurs</div>
+                    <div class="visibl-kpi-value-row"><div class="visibl-kpi-value" id="total-drivers-value" data-kpi-value data-current-value="0">—</div></div>
+                    <div class="visibl-kpi-subtitle" data-kpi-subtitle>Livreurs enregistrés</div>
+                    <div class="visibl-kpi-body"></div><div class="visibl-kpi-footer" data-kpi-footer>Base livreurs</div>
+                </article>
+                <article class="visibl-kpi-card is-loading" data-kpi-id="drivers-active" data-theme="green">
+                    <div class="visibl-kpi-top"><div class="visibl-kpi-icon" aria-hidden="true"><i class="fa-solid fa-circle-check"></i></div><div class="visibl-kpi-trend" data-kpi-trend hidden></div></div>
+                    <div class="visibl-kpi-label" data-kpi-label>Livreurs actifs</div>
+                    <div class="visibl-kpi-value-row"><div class="visibl-kpi-value" id="active-drivers-value" data-kpi-value data-current-value="0">—</div></div>
+                    <div class="visibl-kpi-subtitle" id="active-drivers-description" data-kpi-subtitle>—</div>
+                    <div class="visibl-kpi-body"><div class="visibl-kpi-ring" data-kpi-ring hidden><svg viewBox="0 0 72 72" aria-hidden="true"><circle class="ring-track" cx="36" cy="36" r="28"></circle><circle class="ring-value" cx="36" cy="36" r="28"></circle></svg><span class="ring-label">—</span></div></div>
+                    <div class="visibl-kpi-footer" data-kpi-footer>En activité</div>
+                </article>
+                <article class="visibl-kpi-card is-loading" data-kpi-id="drivers-deliveries" data-theme="purple">
+                    <div class="visibl-kpi-top"><div class="visibl-kpi-icon" aria-hidden="true"><i class="fa-solid fa-box"></i></div><div class="visibl-kpi-trend" data-kpi-trend hidden></div></div>
+                    <div class="visibl-kpi-label" data-kpi-label>Livraisons réalisées</div>
+                    <div class="visibl-kpi-value-row"><div class="visibl-kpi-value" id="total-deliveries-value" data-kpi-value data-current-value="0">—</div></div>
+                    <div class="visibl-kpi-subtitle" data-kpi-subtitle>Total cumulé des livraisons réussies</div>
+                    <div class="visibl-kpi-body"></div><div class="visibl-kpi-footer" data-kpi-footer>Performance</div>
+                </article>
+                <article class="visibl-kpi-card is-loading" data-kpi-id="drivers-collected" data-theme="orange">
+                    <div class="visibl-kpi-top"><div class="visibl-kpi-icon" aria-hidden="true"><i class="fa-solid fa-coins"></i></div><div class="visibl-kpi-trend" data-kpi-trend hidden></div></div>
+                    <div class="visibl-kpi-label" data-kpi-label>Montant encaissé</div>
+                    <div class="visibl-kpi-value-row"><div class="visibl-kpi-value" id="total-collected-value" data-kpi-value data-current-value="0">—</div><span class="visibl-kpi-unit">FCFA</span></div>
+                    <div class="visibl-kpi-subtitle" data-kpi-subtitle>Total encaissé par les livreurs</div>
+                    <div class="visibl-kpi-body"></div><div class="visibl-kpi-footer" data-kpi-footer>Encaissements</div>
+                </article>
+            </div>
+
+            <!-- =================================================
+                 BARRE D'ACTIONS
+            ================================================== -->
+            <div class="drivers-toolbar">
+                <div class="toolbar-left">
+                    <span class="driver-count">
+                        <strong id="filtered-driver-count">0</strong>
+                        livreur(s) affiché(s)
+                    </span>
+                </div>
+                <div class="toolbar-right drivers-toolbar-actions visibl-common-toolbar-actions">
+                    <div class="drivers-actions-menu">
+                        <button class="btn-secondary drivers-actions-trigger" id="drivers-actions-trigger" type="button" aria-expanded="false" aria-controls="drivers-actions-dropdown">
+                            Actions <span aria-hidden="true">⌄</span>
+                        </button>
+                        <div class="drivers-actions-dropdown" id="drivers-actions-dropdown" hidden>
+                            <button type="button" id="export-drivers-btn">📤 <span>Exporter CSV</span></button>
+                            <button type="button" id="export-drivers-pdf-btn">📄 <span>Télécharger en PDF</span></button>
+                            <button type="button" id="print-drivers-btn">🖨️ <span>Imprimer</span></button>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-secondary drivers-refresh-btn"
+                        id="refresh-drivers-btn"
+                        title="Actualiser la liste des livreurs"
+                    >
+                        🔄 <span>Actualiser</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="drivers-selection-bar" id="drivers-selection-bar" hidden>
+                <div><strong id="selected-drivers-count">0</strong> livreur(s) sélectionné(s)</div>
+                <div class="drivers-selection-actions">
+                    <button type="button" class="btn-secondary" id="select-visible-drivers-btn">Tout sélectionner</button>
+                    <button type="button" class="btn-secondary" id="clear-drivers-selection-btn">Tout décocher</button>
+                    <button type="button" class="btn-secondary btn-danger-soft" id="delete-drivers-selection-btn">🗑️ Supprimer</button>
+                    <button type="button" class="btn-secondary" id="close-drivers-selection-btn">Fermer</button>
+                </div>
+            </div>
+
+
+            <!-- =================================================
+                 FILTRES
+            ================================================== -->
+            <div class="drivers-filters">
+
+                <div class="drivers-search">
+
+                    <span class="search-icon">🔍</span>
+
+                    <input
+                        type="search"
+                        id="drivers-search-input"
+                        placeholder="Rechercher par nom, téléphone, zone..."
+                    >
+
+                </div>
+
+                <select id="driver-status-filter">
+                    <option value="">Tous les statuts</option>
+                    <option value="actif">Actif</option>
+                    <option value="inactif">Inactif</option>
+                    <option value="suspendu">Suspendu</option>
+                    <option value="archive">Archivé</option>
+                </select>
+
+                <select id="driver-type-filter">
+                    <option value="">Tous les types</option>
+                    <option value="interne">Interne</option>
+                    <option value="independant">Indépendant</option>
+                    <option value="prestataire">Prestataire</option>
+                    <option value="partenaire">Partenaire</option>
+                </select>
+
+                <select id="driver-zone-filter">
+                    <option value="">Toutes les zones</option>
+                </select>
+
+                <button
+                    class="btn-filter-reset"
+                    id="reset-driver-filters"
+                    type="button"
+                >
+                    Effacer les filtres
+                </button>
+
+            </div>
+
+
+            <!-- =================================================
+                 TABLEAU
+            ================================================== -->
+            <div class="drivers-table-container">
+
+                <div class="table-responsive">
+
+                    <table class="drivers-table">
+
+                        <thead>
+                            <tr>
+                                <th class="driver-selection-column"><input type="checkbox" id="select-all-drivers" aria-label="Sélectionner tous les livreurs visibles"></th>
+                                <th>ID Livreur</th>
+                                <th>Nom complet</th>
+                                <th>Téléphone</th>
+                                <th>Zones</th>
+                                <th>Type</th>
+                                <th>Transport</th>
+                                <th>Capacité</th>
+                                <th>Livraisons</th>
+                                <th>Montant encaissé</th>
+                                <th>Statut</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="drivers-table-body">
+
+                            <tr>
+                                <td colspan="12" class="empty-table">
+                                    Chargement des livreurs...
+                                </td>
+                            </tr>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <div class="table-pagination">
+
+                    <div class="pagination-info">
+
+                        <span>10 livreurs par page</span>
+
+                    </div>
+
+                    <div class="pagination-controls">
+
+                        <button
+                            class="pagination-btn"
+                            id="previous-driver-page-btn"
+                            type="button"
+                        >
+                            ‹
+                        </button>
+
+                        <span
+                            id="drivers-page-buttons"
+                            class="pagination-controls"
+                        ></span>
+
+                        <span
+                            class="pagination-summary"
+                            id="drivers-pagination-summary"
+                        ></span>
+
+                        <button
+                            class="pagination-btn"
+                            id="next-driver-page-btn"
+                            type="button"
+                        >
+                            ›
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- =========================================================
+     MODALE CRÉATION / MODIFICATION
+========================================================= -->
+<div
+    class="modal-overlay"
+    id="driver-modal"
+    aria-hidden="true"
+>
+
+    <div
+        class="modal driver-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="driver-modal-title"
+    >
+
+        <div class="modal-header">
+
+            <div>
+                <h2 id="driver-modal-title">
+                    Nouveau livreur
+                </h2>
+
+                <p>
+                    Renseignez les informations personnelles,
+                    professionnelles et logistiques du livreur.
+                </p>
+            </div>
+
+            <button
+                type="button"
+                class="modal-close"
+                id="close-driver-modal"
+                aria-label="Fermer"
+            >
+                ✕
+            </button>
+
+        </div>
+
+        <form id="driver-form">
+
+            <div class="modal-body">
+
+                <div
+                    id="driver-form-message"
+                    class="form-message"
+                    aria-live="polite"
+                ></div>
+
+                <input
+                    type="hidden"
+                    id="driver-id"
+                    name="idLivreur"
+                >
+
+
+                <section class="form-section">
+
+                    <div class="form-section-header">
+
+                        <span class="form-section-icon">
+                            👤
+                        </span>
+
+                        <div>
+                            <h3>Informations personnelles</h3>
+                            <p>Identité et coordonnées</p>
+                        </div>
+
+                    </div>
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label for="driver-lastname">
+                                Nom <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="text"
+                                id="driver-lastname"
+                                required
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-firstname">
+                                Prénom <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="text"
+                                id="driver-firstname"
+                                required
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-phone">
+                                Téléphone <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="tel"
+                                id="driver-phone"
+                                required
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-secondary-phone">
+                                Téléphone secondaire
+                            </label>
+
+                            <input
+                                type="tel"
+                                id="driver-secondary-phone"
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-email">
+                                Email
+                            </label>
+
+                            <input
+                                type="email"
+                                id="driver-email"
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-start-date">
+                                Date de début
+                            </label>
+
+                            <input
+                                type="date"
+                                id="driver-start-date"
+                            >
+
+                        </div>
+
+                        <div class="form-group form-group-full">
+
+                            <label for="driver-address">
+                                Adresse
+                            </label>
+
+                            <input
+                                type="text"
+                                id="driver-address"
+                            >
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+
+                <section class="form-section">
+
+                    <div class="form-section-header">
+
+                        <span class="form-section-icon">
+                            🗺️
+                        </span>
+
+                        <div>
+                            <h3>Zones de livraison</h3>
+                            <p>
+                                Sélectionnez une ou plusieurs zones
+                            </p>
+                        </div>
+
+                    </div>
+
+                    <div
+                        class="zones-grid"
+                        id="driver-zones-group"
+                    >
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Abobo">
+                            <span>Abobo</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Adjamé">
+                            <span>Adjamé</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Attécoubé">
+                            <span>Attécoubé</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Cocody">
+                            <span>Cocody</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Koumassi">
+                            <span>Koumassi</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Marcory">
+                            <span>Marcory</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Plateau">
+                            <span>Plateau</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Port-Bouët">
+                            <span>Port-Bouët</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Treichville">
+                            <span>Treichville</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Yopougon">
+                            <span>Yopougon</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Bingerville">
+                            <span>Bingerville</span>
+                        </label>
+
+                        <label class="zone-option">
+                            <input type="checkbox" value="Songon">
+                            <span>Songon</span>
+                        </label>
+
+                    </div>
+
+                </section>
+
+
+                <section class="form-section">
+
+                    <div class="form-section-header">
+
+                        <span class="form-section-icon">
+                            🛵
+                        </span>
+
+                        <div>
+                            <h3>Informations professionnelles</h3>
+                            <p>Type de livreur, transport et capacité</p>
+                        </div>
+
+                    </div>
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label for="driver-type">
+                                Type de livreur
+                                <span class="required">*</span>
+                            </label>
+
+                            <select id="driver-type" required>
+                                <option value="">Sélectionner</option>
+                                <option value="Interne">Interne</option>
+                                <option value="Indépendant">Indépendant</option>
+                                <option value="Prestataire">Prestataire</option>
+                                <option value="Partenaire">Partenaire</option>
+                            </select>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-transport">
+                                Moyen de transport
+                                <span class="required">*</span>
+                            </label>
+
+                            <select id="driver-transport" required>
+                                <option value="">Sélectionner</option>
+                                <option value="À pied">À pied</option>
+                                <option value="Vélo">Vélo</option>
+                                <option value="Moto">Moto</option>
+                                <option value="Tricycle">Tricycle</option>
+                                <option value="Voiture">Voiture</option>
+                                <option value="Camionnette">Camionnette</option>
+                            </select>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-capacity">
+                                Capacité maximale
+                                <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="number"
+                                id="driver-capacity"
+                                min="1"
+                                step="1"
+                                required
+                            >
+
+                            <small class="form-help">
+                                Moto : 20 par défaut.
+                            </small>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-registration">
+                                Immatriculation
+                            </label>
+
+                            <input
+                                type="text"
+                                id="driver-registration"
+                            >
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+
+                <section class="form-section">
+
+                    <div class="form-section-header">
+
+                        <span class="form-section-icon">
+                            🪪
+                        </span>
+
+                        <div>
+                            <h3>Pièce d’identité</h3>
+                            <p>Document d’identification du livreur</p>
+                        </div>
+
+                    </div>
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label for="driver-id-type">
+                                Type de pièce
+                            </label>
+
+                            <select id="driver-id-type">
+                                <option value="">Sélectionner</option>
+                                <option value="CNI">CNI</option>
+                                <option value="Passeport">Passeport</option>
+                                <option value="Permis de conduire">
+                                    Permis de conduire
+                                </option>
+                                <option value="Carte consulaire">
+                                    Carte consulaire
+                                </option>
+                                <option value="Autre">Autre</option>
+                            </select>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="driver-id-number">
+                                Numéro de pièce
+                            </label>
+
+                            <input
+                                type="text"
+                                id="driver-id-number"
+                            >
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+
+                <section class="form-section">
+
+                    <div class="form-section-header">
+
+                        <span class="form-section-icon">
+                            ⚙️
+                        </span>
+
+                        <div>
+                            <h3>Statut et commentaire</h3>
+                            <p>État administratif du livreur</p>
+                        </div>
+
+                    </div>
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label for="driver-status">
+                                Statut
+                                <span class="required">*</span>
+                            </label>
+
+                            <select id="driver-status" required>
+                                <option value="Actif">Actif</option>
+                                <option value="Inactif">Inactif</option>
+                                <option value="Suspendu">Suspendu</option>
+                                <option value="Archivé">Archivé</option>
+                            </select>
+
+                        </div>
+
+                        <div class="form-group form-group-full">
+
+                            <label for="driver-comment">
+                                Commentaire
+                            </label>
+
+                            <textarea
+                                id="driver-comment"
+                                rows="4"
+                            ></textarea>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn-secondary"
+                    id="cancel-driver-btn"
+                >
+                    Annuler
+                </button>
+
+                <button
+                    type="submit"
+                    class="btn-primary"
+                    id="save-driver-btn"
+                >
+                    Enregistrer le livreur
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     MODALE VOIR LIVREUR
+========================================================= -->
+<div
+    class="modal-overlay"
+    id="view-driver-modal"
+    aria-hidden="true"
+>
+
+    <div
+        class="modal driver-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="view-driver-modal-title"
+    >
+
+        <div class="modal-header">
+
+            <div>
+                <h2 id="view-driver-modal-title">
+                    Fiche du livreur
+                </h2>
+
+                <p>
+                    Informations complètes et statistiques
+                </p>
+            </div>
+
+            <button
+                type="button"
+                class="modal-close"
+                id="close-view-driver-modal"
+            >
+                ✕
+            </button>
+
+        </div>
+
+        <div class="modal-body">
+
+            <div
+                class="driver-details-grid"
+                id="driver-details-content"
+            ></div>
+
+        </div>
+
+        <div class="modal-footer">
+
+            <button
+                type="button"
+                class="btn-secondary"
+                id="close-view-driver-footer"
+            >
+                Fermer
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =========================================================
+     MODALE SUPPRESSION
+========================================================= -->
+<div
+    class="modal-overlay"
+    id="delete-driver-modal"
+    aria-hidden="true"
+>
+
+    <div
+        class="modal confirmation-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-driver-modal-title"
+    >
+
+        <div class="modal-header">
+
+            <div>
+                <h2 id="delete-driver-modal-title">
+                    Supprimer le livreur
+                </h2>
+
+                <p>
+                    Cette action est définitive.
+                </p>
+            </div>
+
+        </div>
+
+        <div class="modal-body">
+
+            <p>
+                Voulez-vous vraiment supprimer
+                <strong id="delete-driver-name">
+                    ce livreur
+                </strong>
+                ?
+            </p>
+
+        </div>
+
+        <div class="modal-footer">
+
+            <button
+                type="button"
+                class="btn-secondary"
+                id="cancel-delete-driver-btn"
+            >
+                Annuler
+            </button>
+
+            <button
+                type="button"
+                class="btn-danger"
+                id="confirm-delete-driver-btn"
+            >
+                Supprimer
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<div id="toast-container" class="toast-container"></div>
+
+
+<script src="../js/config.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/app.js"></script>
+<script src="../js/modules/notifications.js"></script>
+<script src="../js/visibl-loading.js"></script>
+<script src="../js/kpi.js"></script>
+<script src="../js/header.js"></script>
+<script src="../js/modules/livreurs.js"></script>
+
+</body>
+</html>
