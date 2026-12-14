@@ -1,5 +1,5 @@
 const API_CONFIG = {
-  BASE_URL: "https://script.google.com/macros/s/AKfycbxZIjVCtj6Bm1z4rT5tytPD4jaCFveshnyPWxfx64RE_OUzJ1ljYKmRfnqIchb-vVs/exec"
+  BASE_URL: "https://script.google.com/macros/s/AKfycby0AF85EgzZqieqyVLySCXog2guA1rPKkvHEJYFUey7ZOdss-U7Ffx1MVJ80mjoJ9KZ/exec"
 };
 
 const lecturesBoutiquesVisibl = new Map();
