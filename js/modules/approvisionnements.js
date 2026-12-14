@@ -8,6 +8,7 @@ let approvisionnementsAffiches = [];
 let fournisseursCharges = [];
 let transitairesCharges = [];
 let produitsCharges = [];
+let boutiquesApprovisionnement = [];
 
 let approvisionnementEnModificationId = null;
 let approvisionnementASupprimer = null;
@@ -46,7 +47,7 @@ function initialiserApprovisionnements() {
 
     requireAuth();
 
-    initialiserDeconnexionApprovisionnements();
+
     initialiserModalesApprovisionnements();
     initialiserActionsTableauApprovisionnements();
     initialiserRechercheEtFiltresApprovisionnements();
@@ -65,26 +66,21 @@ function initialiserApprovisionnements() {
 
 
     chargerDonneesApprovisionnements();
+    chargerBoutiquesApprovisionnement();
+}
+
+async function chargerBoutiquesApprovisionnement() {
+    try {
+        const result = await apiGet("getBoutiques");
+        boutiquesApprovisionnement = result?.success ? (result.data || []).filter(x => x.active) : [];
+        rendreLignesProduitsApprovisionnement();
+    } catch (_) { boutiquesApprovisionnement = []; }
 }
 
 
-function initialiserDeconnexionApprovisionnements() {
-
-    const logoutButton =
-        document.getElementById("logout-button");
-
-    logoutButton?.addEventListener(
-        "click",
-        function (event) {
-
-            event.preventDefault();
-            logoutUser();
-        }
-    );
-}
 
 
-if (document.readyState === "loading") {
+if ((document.readyState === "loading" || document.documentElement.hasAttribute("data-visibl-session-locked"))) {
 
     document.addEventListener(
         "DOMContentLoaded",
@@ -101,116 +97,16 @@ if (document.readyState === "loading") {
    CHARGEMENT GLOBAL
 ========================================================== */
 
-async function chargerDonneesApprovisionnements(options = {}) {
-
-    const afficherChargement =
-        options.afficherChargement === true;
-
-    if (afficherChargement) {
-        afficherChargementActualisationApprovisionnements();
-    }
-
-    const debutChargement =
-        Date.now();
-
-    await Promise.allSettled([
-        chargerFournisseursApprovisionnement(),
-        chargerTransitairesApprovisionnement(),
-        chargerProduitsApprovisionnement()
-    ]);
-
-    await chargerApprovisionnements();
-
-    if (afficherChargement) {
-        /*
-         * On garde l'état de chargement un très court instant pour que
-         * l'utilisateur perçoive clairement que la liste a été rechargée,
-         * même si l'API répond presque instantanément.
-         */
-        const tempsEcoule =
-            Date.now() - debutChargement;
-
-        if (tempsEcoule < 350) {
-            await new Promise(resolve =>
-                setTimeout(
-                    resolve,
-                    350 - tempsEcoule
-                )
-            );
-        }
-
-        terminerChargementActualisationApprovisionnements();
-    }
-}
-
-
-function afficherChargementActualisationApprovisionnements() {
-
-    document.body.classList.add(
-        "approvisionnements-refreshing"
-    );
-
-    const tbody =
-        document.getElementById(
-            "approvisionnements-table-body"
-        );
-
-    if (tbody) {
-        tbody.innerHTML = `
-            <tr class="approvisionnements-refresh-row">
-                <td colspan="11">
-                    <div class="approvisionnements-refresh-state">
-                        <span
-                            class="approvisionnements-refresh-spinner"
-                            aria-hidden="true"
-                        ></span>
-
-                        <div>
-                            <strong>
-                                Actualisation des approvisionnements…
-                            </strong>
-                            <small>
-                                Synchronisation des données en cours
-                            </small>
-                        </div>
-                    </div>
-                </td>
-            </tr>
-        `;
-    }
-
-    [
-        "total-approvisionnements-value",
-        "in-transit-approvisionnements-value",
-        "received-approvisionnements-value",
-        "total-purchases-value"
-    ].forEach(id => {
-        document
-            .getElementById(id)
-            ?.classList.add(
-                "is-refreshing"
-            );
+function chargerDonneesApprovisionnements() {
+    return chargerEcranVisibl("Chargement des approvisionnements…", async () => {
+        await Promise.allSettled([
+            chargerFournisseursApprovisionnement(),
+            chargerTransitairesApprovisionnement(),
+            chargerProduitsApprovisionnement()
+        ]);
+        await chargerApprovisionnements();
     });
 }
-
-
-function terminerChargementActualisationApprovisionnements() {
-
-    document.body.classList.remove(
-        "approvisionnements-refreshing"
-    );
-
-    document
-        .querySelectorAll(
-            ".approvisionnements-kpi-grid .is-refreshing"
-        )
-        .forEach(element =>
-            element.classList.remove(
-                "is-refreshing"
-            )
-        );
-}
-
 
 async function chargerApprovisionnements() {
 
@@ -897,6 +793,22 @@ function initialiserProduitsApprovisionnement() {
         gererModificationLigneProduit
     );
 
+    tbody?.addEventListener("input", function(event) {
+        const input = event.target.closest("[data-supply-store-qty]");
+        if (!input) return;
+        const index = Number(input.dataset.index), store = input.dataset.store;
+        const line = lignesProduitsApprovisionnement[index];
+        if (!line) return;
+        const allocations = line.affectationsBoutiques || [];
+        const found = allocations.find(x => String(x.idBoutique) === String(store));
+        if (found) found.quantitePrevue = Math.max(0, Math.trunc(Number(input.value) || 0));
+        else allocations.push({ idBoutique: store, quantitePrevue: Math.max(0, Math.trunc(Number(input.value) || 0)), quantiteRecue: 0 });
+        line.affectationsBoutiques = allocations;
+        const total = allocations.reduce((sum, x) => sum + Math.max(0, Number(x.quantitePrevue) || 0), 0);
+        const status = tbody.querySelector(`[data-supply-store-status="${index}"]`);
+        if (status) { status.textContent = total === Number(line.quantiteCommandee) ? "Répartition équilibrée" : `Réparti : ${total} / ${line.quantiteCommandee || 0}`; status.classList.toggle("is-invalid", total !== Number(line.quantiteCommandee)); }
+    });
+
     tbody?.addEventListener(
         "change",
         gererModificationLigneProduit
@@ -962,7 +874,8 @@ function ajouterLigneProduitApprovisionnement() {
         remise: "",
         sousTotal: 0,
         etatReception: "En attente",
-        commentaire: ""
+        commentaire: "",
+        affectationsBoutiques: boutiquesApprovisionnement.length ? [{ idBoutique: String(boutiquesApprovisionnement[0].idBoutique), quantitePrevue: 0, quantiteRecue: 0 }] : []
     });
 
     rendreLignesProduitsApprovisionnement();
@@ -1012,7 +925,10 @@ function normaliserLigneProduitApprovisionnement(
             ligne.etatReception || "En attente",
 
         commentaire:
-            ligne.commentaire || ""
+            ligne.commentaire || "",
+
+        affectationsBoutiques:
+            Array.isArray(ligne.affectationsBoutiques) ? ligne.affectationsBoutiques : []
     };
 }
 
@@ -1129,6 +1045,12 @@ function rendreLignesProduitsApprovisionnement() {
                                 </button>
                             </td>
                         </tr>
+                        ${boutiquesApprovisionnement.length ? (() => {
+                            if (!Array.isArray(ligne.affectationsBoutiques) || !ligne.affectationsBoutiques.length) ligne.affectationsBoutiques = [{ idBoutique: String(boutiquesApprovisionnement[0].idBoutique), quantitePrevue: Math.max(0, Math.trunc(Number(ligne.quantiteCommandee) || 0)), quantiteRecue: 0 }];
+                            const values = new Map(ligne.affectationsBoutiques.map(x => [String(x.idBoutique), Number(x.quantitePrevue) || 0]));
+                            const total = ligne.affectationsBoutiques.reduce((sum, x) => sum + (Number(x.quantitePrevue) || 0), 0);
+                            return `<tr class="supply-store-allocation-row"><td colspan="6"><div class="supply-store-allocation"><strong>Affectation de réception</strong><div class="supply-store-allocation-grid">${boutiquesApprovisionnement.map(store => `<label>${echapperHTML(String(store.nom))}<input type="number" min="0" step="1" value="${values.get(String(store.idBoutique)) || 0}" data-supply-store-qty data-index="${index}" data-store="${echapperHTML(String(store.idBoutique))}"></label>`).join("")}</div><small data-supply-store-status="${index}" class="${total === Number(ligne.quantiteCommandee) ? "" : "is-invalid"}">Réparti : ${total} / ${Number(ligne.quantiteCommandee) || 0}</small></div></td></tr>`;
+                        })() : ""}
                     `;
                 }
             )
@@ -1258,6 +1180,15 @@ function gererModificationLigneProduit(
 
     recalculerSousTotalLigne(index);
     recalculerTotauxApprovisionnement();
+    if (field === "quantiteCommandee") {
+        const allocation = lignesProduitsApprovisionnement[index].affectationsBoutiques || [];
+        if (allocation.length === 1) allocation[0].quantitePrevue = Math.max(0, Math.trunc(Number(lignesProduitsApprovisionnement[index].quantiteCommandee) || 0));
+        const status = document.querySelector(`[data-supply-store-status="${index}"]`);
+        const total = allocation.reduce((sum, x) => sum + (Number(x.quantitePrevue) || 0), 0);
+        if (status) { status.textContent = `Réparti : ${total} / ${Number(lignesProduitsApprovisionnement[index].quantiteCommandee) || 0}`; status.classList.toggle("is-invalid", total !== Number(lignesProduitsApprovisionnement[index].quantiteCommandee)); }
+        const input = document.querySelector(`[data-supply-store-qty][data-index="${index}"]`);
+        if (input && allocation.length === 1) input.value = String(allocation[0].quantitePrevue);
+    }
 
     /* Ne pas reconstruire la ligne pendant la saisie :
        cela préserver le focus et permet de taper plusieurs chiffres. */
@@ -1985,6 +1916,11 @@ async function enregistrerApprovisionnement(
         return;
     }
 
+    if (boutiquesApprovisionnement.length && !approvisionnementEnModificationId) {
+        const invalid = lignesValides.find(line => (line.affectationsBoutiques || []).reduce((sum, x) => sum + Math.max(0, Number(x.quantitePrevue) || 0), 0) !== Number(line.quantiteCommandee));
+        if (invalid) { showToast("Répartissez chaque ligne d'approvisionnement entre les boutiques.", "error"); return; }
+    }
+
     const data = {
         idFournisseur:
             valeurChamp(
@@ -2071,6 +2007,9 @@ async function enregistrerApprovisionnement(
                     return {
                         idDetailApprovisionnement:
                             ligne.idDetailApprovisionnement || "",
+
+                        affectationsBoutiques:
+                            Array.isArray(ligne.affectationsBoutiques) ? ligne.affectationsBoutiques : [],
 
                         numeroLigne:
                             index + 1,
@@ -3956,6 +3895,16 @@ function rendreProduitsReceptionApprovisionnement(
                         0,
                         commandee - recue
                     );
+                const affectations = Array.isArray(detail.affectationsBoutiques) ? detail.affectationsBoutiques : [];
+                const affectationsHTML = affectations.length && boutiquesApprovisionnement.length
+                    ? `<div class="reception-store-allocation-inputs"><span>Réception par boutique</span>${affectations.map(allocation => {
+                        const shop = boutiquesApprovisionnement.find(item => String(item.idBoutique) === String(allocation.idBoutique));
+                        const planned = Math.max(0, Math.trunc(Number(allocation.quantitePrevue) || 0));
+                        const received = Math.max(0, Math.trunc(Number(allocation.quantiteRecue) || 0));
+                        const remainingStore = Math.max(0, planned - received);
+                        return `<label>${echapperHTML(shop?.nom || allocation.idBoutique)}<input type="number" min="0" max="${remainingStore}" step="1" value="0" data-reception-store-detail-index="${index}" data-reception-store-id="${echapperHTML(allocation.idBoutique)}" ${!produitExiste || remainingStore <= 0 ? "disabled" : ""} aria-label="Quantité reçue pour ${echapperHTML(shop?.nom || allocation.idBoutique)}"></label>`;
+                    }).join("")}</div>`
+                    : "";
 
                 return `
                     <div class="reception-product-row ${produitExiste ? "" : "reception-product-missing"}">
@@ -3990,7 +3939,7 @@ function rendreProduitsReceptionApprovisionnement(
                         <div class="reception-product-action">
                             ${
                                 produitExiste
-                                    ? `
+                                    ? affectationsHTML || `
                                         <input
                                             type="number"
                                             class="reception-product-input"
@@ -4037,13 +3986,26 @@ function obtenirDetailsReceptionApprovisionnement() {
     const nouveauxDetails =
         details.map(
             (detail, index) => {
+                const branchInputs = Array.from(document.querySelectorAll(`[data-reception-store-detail-index="${index}"]`));
                 const champ =
                     document.querySelector(
                         `[data-reception-detail-index="${index}"]`
                     );
 
-                const cetteReception =
-                    champ
+                const receptionsBoutique = branchInputs.length
+                    ? (Array.isArray(detail.affectationsBoutiques) ? detail.affectationsBoutiques : []).map(allocation => {
+                        const idBoutique = String(allocation.idBoutique || "");
+                        const input = branchInputs.find(item => String(item.dataset.receptionStoreId) === idBoutique);
+                        const delta = input ? Math.max(0, Math.trunc(convertirMontantApprovisionnement(input.value))) : 0;
+                        const planned = Math.max(0, Math.trunc(convertirMontantApprovisionnement(allocation.quantitePrevue)));
+                        const prior = Math.max(0, Math.trunc(convertirMontantApprovisionnement(allocation.quantiteRecue)));
+                        if (delta > Math.max(0, planned - prior)) throw new Error(`La quantité reçue dépasse l'affectation de la boutique ${idBoutique}.`);
+                        return { ...allocation, quantiteRecue: prior + delta, deltaReception: delta };
+                    })
+                    : [];
+                const cetteReception = branchInputs.length
+                    ? receptionsBoutique.reduce((sum, item) => sum + item.deltaReception, 0)
+                    : champ
                         ? Math.max(
                             0,
                             Math.trunc(
@@ -4096,6 +4058,9 @@ function obtenirDetailsReceptionApprovisionnement() {
                     quantiteRecue:
                         dejaRecue +
                         cetteReception,
+                    affectationsBoutiques: receptionsBoutique.length
+                        ? receptionsBoutique.map(({ deltaReception, ...allocation }) => allocation)
+                        : (Array.isArray(detail.affectationsBoutiques) ? detail.affectationsBoutiques : []),
                     etatReception:
                         dejaRecue + cetteReception >= commandee
                             ? "Reçu"
@@ -8342,16 +8307,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   });
 
   /* Déconnexion robuste et redirection directe. */
-  q("#logout-button")?.addEventListener("click",e=>{
-    e.preventDefault();e.stopImmediatePropagation();
-    try{ if(typeof logoutUser==="function") logoutUser(); }catch(_){}
-    try{
-      sessionStorage.clear();
-      ["visibl_user","user","utilisateur","currentUser","authUser","isAuthenticated","token","authToken"]
-        .forEach(k=>localStorage.removeItem(k));
-    }catch(_){}
-    location.replace("connexion.html");
-  },true);
 
   /* Supprime les notifications de démonstration, conserve une cloche vide. */
   if(notif){

@@ -1,27 +1,35 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-visibl-session-locked>
 
 <head>
+    <script id="visibl-session-early">
+        (() => {
+            try {
+                const session = JSON.parse(sessionStorage.getItem("visibl_user"));
+                if (typeof session?.sessionToken === "string" && session.sessionToken.trim() &&
+                    typeof session.roleId === "string" && session.roleId.trim()) return;
+            } catch {}
+            location.replace("connexion.html");
+        })();
+    </script>
+    <script id="visibl-session-fallback">
+        (() => {
+            const recuperer = () => {
+                if (document.documentElement.hasAttribute("data-visibl-session-started")) return;
+                const status = document.getElementById("visibl-session-status");
+                if (!status || status.getAttribute("aria-busy") === "false") return;
+                document.getElementById("visibl-session-message").textContent = "Vérification indisponible. Réessayez.";
+                const retry = document.getElementById("visibl-session-retry");
+                retry.hidden = false;
+                retry.addEventListener("click", () => location.reload(), { once: true });
+                status.setAttribute("aria-busy", "false");
+            };
+            document.addEventListener("DOMContentLoaded", recuperer, { once: true });
+            window.setTimeout(recuperer, 12000);
+        })();
+    </script>
 
-<!-- VISIBL COMMON PATCH: anti-flash session -->
-<style id="visibl-common-auth-guard">
-html.visibl-auth-pending body{visibility:hidden!important}
-</style>
-<script id="visibl-common-auth-guard-script">
-(function(){
-  document.documentElement.classList.add("visibl-auth-pending");
-  try{
-    const raw=localStorage.getItem("visibl_user");
-    if(!raw){location.replace("connexion.html");return;}
-    const u=JSON.parse(raw);
-    if(!u||typeof u!=="object"){localStorage.removeItem("visibl_user");location.replace("connexion.html");return;}
-    document.documentElement.classList.remove("visibl-auth-pending");
-  }catch(e){
-    localStorage.removeItem("visibl_user");
-    location.replace("connexion.html");
-  }
-})();
-</script>
+
 
 
     <meta charset="UTF-8">
@@ -48,8 +56,7 @@ html.visibl-auth-pending body{visibility:hidden!important}
 
     <link
         rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
-    >
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" media="print" onload="this.media='all'">
 
 
 <style id="products-toolbar-refresh-position-fix">
@@ -68,9 +75,21 @@ html.visibl-auth-pending body{visibility:hidden!important}
 }
 </style>
 
+    <link rel="stylesheet" href="../css/visibl-ui.css">
+
+    <link rel="stylesheet" href="../css/visibl-session.css">
+    <script src="../js/api.js" defer></script>
+    <script src="../js/auth.js" defer></script>
+    <script src="../js/visibl-loading.js" defer></script>
+    <script src="../js/visibl-session-page.js" defer></script>
 </head>
 
 <body>
+<section id="visibl-session-status" aria-label="Chargement" aria-busy="true">
+    <p id="visibl-session-message" role="status"></p>
+    <button type="button" id="visibl-session-retry" hidden>Réessayer</button>
+</section>
+<template id="visibl-private-content">
 
 <div class="container">
 
@@ -914,6 +933,7 @@ html.visibl-auth-pending body{visibility:hidden!important}
 
                             <label for="product-purchase-price">
                                 Prix d’achat (FCFA)
+                                <span class="required">*</span>
                             </label>
 
                             <input
@@ -922,6 +942,7 @@ html.visibl-auth-pending body{visibility:hidden!important}
                                 name="prixAchat"
                                 min="0"
                                 step="1"
+                                required
                                 placeholder="Exemple : 8500"
                             >
 
@@ -1126,6 +1147,12 @@ html.visibl-auth-pending body{visibility:hidden!important}
 
                 </section>
 
+                <section class="form-section multiboutique-product-section">
+                    <h3>Affectation aux boutiques</h3>
+                    <p class="form-help">Affectez le produit à au moins une boutique. La répartition du stock initial doit correspondre exactement au total saisi.</p>
+                    <div id="product-store-allocation-list" class="multiboutique-product-allocation-list" aria-live="polite">Chargement des boutiques…</div>
+                    <p id="product-store-allocation-message" class="form-help" role="status"></p>
+                </section>
 
                 <!-- =========================================
                      FOURNISSEUR ET GARANTIE
@@ -1359,7 +1386,7 @@ html.visibl-auth-pending body{visibility:hidden!important}
     </div>
 
 </div>
-    
+
 
 <!-- =========================================================
      MODALE : VOIR LE PRODUIT
@@ -1464,6 +1491,16 @@ html.visibl-auth-pending body{visibility:hidden!important}
                     <div class="product-detail-item"><span>Dernière mise à jour</span><strong id="view-product-stock-updated">—</strong></div>
                 </div>
                 <div class="product-stock-message" id="view-product-stock-message" hidden></div>
+                <div class="product-store-stock-block">
+                    <div class="product-view-section-heading"><div><h3>Stock par boutique</h3><p>Répartition issue du journal des mouvements.</p></div></div>
+                    <div id="view-product-store-stock" class="product-store-stock-table">Chargement…</div>
+                </div>
+                <div class="product-store-stock-block" id="view-product-assignments" aria-labelledby="view-product-assignments-title">
+                    <div class="product-view-section-heading"><div><h3 id="view-product-assignments-title">Affectations aux boutiques</h3></div></div>
+                    <p class="product-assignment-message" role="status" aria-live="polite"></p>
+                    <ul class="product-assignment-list"></ul>
+                    <div class="product-assignment-confirmation" hidden></div>
+                </div>
             </section>
 
 <section class="product-view-section">
@@ -1715,17 +1752,15 @@ html.visibl-auth-pending body{visibility:hidden!important}
 <!-- Conteneur des notifications -->
 <div id="toast-container"></div>
 
-<script src="../js/api.js"></script>
-<script src="../js/auth.js"></script>
+
+
 <script src="../js/app.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="../js/modules/notifications.js"></script>
-<script src="../js/visibl-loading.js"></script>
 <script src="../js/kpi.js"></script>
 <script src="../js/header.js"></script>
 <script src="../js/modules/produits.js?v=20260919-loader-produits"></script>
 
+<script src="../js/visibl-ui.js" defer></script>
+</template>
 </body>
 </html>

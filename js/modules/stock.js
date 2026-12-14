@@ -7,6 +7,11 @@ let stockProduits = [];
 let stockProduitsFiltres = [];
 let pageStockActuelle = 1;
 let taillePageStock = 10;
+let boutiquesStock = [];
+let stocksParBoutique = [];
+let chargementStockNumero = 0;
+const lecturesListeBoutiquesStock = new WeakMap();
+const CLE_BOUTIQUE_STOCK = "visibl:stock:idBoutique";
 
 document.addEventListener("DOMContentLoaded", () => {
     initialiserModuleStock();
@@ -17,6 +22,17 @@ function initialiserModuleStock() {
 
     document.getElementById("refresh-stock-btn")
         ?.addEventListener("click", chargerStock);
+
+    document.getElementById("stock-store-selector")?.addEventListener("change", event => {
+        try { sessionStorage.setItem(CLE_BOUTIQUE_STOCK, event.target.value || ""); } catch (_) {}
+        appliquerBoutiqueStockSelectionnee();
+    });
+    document.getElementById("manage-stores-btn")?.addEventListener("click", ouvrirGestionBoutiquesStock);
+    document.getElementById("view-stock-movements-btn")?.addEventListener("click", event => {
+        const id = document.getElementById("stock-store-selector")?.value || "";
+        if (!id) return;
+        event.currentTarget.href = `mouvement_stock.html?idBoutique=${encodeURIComponent(id)}`;
+    });
 
     document.getElementById("stock-search-input")
         ?.addEventListener("input", appliquerFiltresStock);
@@ -63,9 +79,14 @@ function initialiserModuleStock() {
     chargerStock();
 }
 
-async function chargerStock() {
+function chargerStock(...args) {
+    return chargerEcranVisibl("Chargement des niveaux de stock…", () => chargerStockDonnees(...args));
+}
+
+async function chargerStockDonnees() {
     const tbody = document.getElementById("stock-table-body");
     if (!tbody) return;
+    const numero = ++chargementStockNumero;
 
     tbody.innerHTML = `<tr><td colspan="10" class="table-message">Chargement du stock...</td></tr>`;
 
@@ -74,20 +95,22 @@ async function chargerStock() {
             throw new Error("La fonction apiGet est indisponible.");
         }
 
-        const resultat = await apiGet("getStock");
+        const [boutiquesResultat, resultat] = await Promise.all([
+            lireDonneesBoutiquesVisibl("getBoutiques"),
+            lireDonneesBoutiquesVisibl("getStockParBoutique")
+        ]);
+        if (numero !== chargementStockNumero) return;
+        if (!boutiquesResultat?.success) throw new Error(boutiquesResultat?.message || "Impossible de charger les boutiques.");
         if (!resultat?.success) {
-            throw new Error(resultat?.message || "Impossible de charger le stock.");
+            throw new Error(resultat?.message || "Impossible de charger le stock par boutique.");
         }
 
-        const produits = Array.isArray(resultat.data) ? resultat.data : [];
-        stockProduits = produits.map(normaliserProduitStock).filter(p => p.idProduit);
-        stockProduitsFiltres = [...stockProduits];
-        pageStockActuelle = 1;
-
-        mettreAJourKpiStock();
-        afficherTableauStock();
-        mettreAJourAlertesStock();
+        boutiquesStock = Array.isArray(boutiquesResultat.data) ? boutiquesResultat.data : [];
+        stocksParBoutique = (Array.isArray(resultat.data) ? resultat.data : []).map(normaliserProduitStock).filter(p => p.idProduit && p.idBoutique);
+        alimenterSelecteurBoutiquesStock();
+        appliquerBoutiqueStockSelectionnee(false);
     } catch (error) {
+        if (numero !== chargementStockNumero) return;
         console.error("Erreur chargement stock :", error);
         tbody.innerHTML = `<tr><td colspan="10" class="error-row">${echapperHTMLStock(error.message || "Impossible de charger le stock.")}</td></tr>`;
     }
@@ -110,23 +133,286 @@ function normaliserProduitStock(produit) {
         seuilAlerte: Math.max(0, entierStock(produit?.seuilAlerte)),
         etat: String(produit?.etat || "normal").trim().toLowerCase(),
         derniereOperation: String(produit?.derniereOperation || "Aucun mouvement").trim(),
-        derniereMiseAJour: String(produit?.derniereMiseAJour || "—").trim()
+        derniereMiseAJour: String(produit?.derniereMiseAJour || "—").trim(),
+        idBoutique: String(produit?.idBoutique || "").trim(),
+        boutique: String(produit?.boutique || "").trim()
     };
 }
 
+function alimenterSelecteurBoutiquesStock() {
+    const select = document.getElementById("stock-store-selector");
+    if (!select) return;
+    let saved = "";
+    try { saved = sessionStorage.getItem(CLE_BOUTIQUE_STOCK) || ""; } catch (_) {}
+    const current = select.value || saved;
+    select.innerHTML = '<option value="">Toutes les boutiques</option>' + boutiquesStock.map(b =>
+        `<option value="${echapperHTMLStock(b.idBoutique)}">${echapperHTMLStock(b.nom)}${b.active ? "" : " (inactive)"}</option>`
+    ).join("");
+    if (current && boutiquesStock.some(b => String(b.idBoutique) === current)) select.value = current;
+    else select.value = "";
+}
+
+function appliquerBoutiqueStockSelectionnee(reappliquerFiltres = true) {
+    const selected = document.getElementById("stock-store-selector")?.value || "";
+    if (selected) {
+        stockProduits = stocksParBoutique.filter(p => p.idBoutique === selected);
+    } else {
+        const groupes = new Map();
+        stocksParBoutique.forEach(p => {
+            if (!groupes.has(p.idProduit)) groupes.set(p.idProduit, {...p});
+            else {
+                const g = groupes.get(p.idProduit);
+                ["stockPhysique","stockReserve","stockNonVendable","stockVendable"].forEach(k => g[k] += p[k]);
+                g.stockDisponible = g.stockVendable;
+            }
+        });
+        stockProduits = Array.from(groupes.values());
+    }
+    stockProduitsFiltres = [...stockProduits];
+    pageStockActuelle = 1;
+    mettreAJourKpiStock();
+    if (reappliquerFiltres) appliquerFiltresStock(); else afficherTableauStock();
+    mettreAJourAlertesStock();
+}
+
+function contenuBoutonBoutiqueStock(libelle, chargement) {
+    return `<span class="multiboutique-button-content">
+        <span class="multiboutique-button-label">${libelle}</span>
+        <span class="multiboutique-button-progress">
+            <span class="multiboutique-button-spinner" aria-hidden="true"></span>
+            <span>${chargement}</span>
+        </span>
+    </span>`;
+}
+
+function definirChargementBoutonBoutiqueStock(bouton, chargement) {
+    bouton.disabled = chargement;
+    if (chargement) bouton.setAttribute("aria-busy", "true");
+    else bouton.removeAttribute("aria-busy");
+}
+
+function ouvrirGestionBoutiquesStock() {
+    let modal = document.getElementById("multiboutique-manage-modal");
+    if (!modal) {
+        modal = document.createElement("dialog");
+        modal.id = "multiboutique-manage-modal";
+        modal.setAttribute("aria-labelledby", "multiboutique-manage-title");
+        modal.setAttribute("aria-describedby", "multiboutique-manage-description");
+        modal.innerHTML = `
+            <section class="multiboutique-manage-panel">
+                <header class="multiboutique-manage-header">
+                    <div>
+                        <h2 id="multiboutique-manage-title">Gérer les boutiques</h2>
+                        <p id="multiboutique-manage-description">Les boutiques avec stock ou opérations actives ne peuvent pas être désactivées.</p>
+                    </div>
+                    <button type="button" class="multiboutique-manage-close" data-store-close aria-label="Fermer" autofocus>×</button>
+                </header>
+                <div class="multiboutique-manage-body">
+                    <form id="multiboutique-create-form" class="multiboutique-create-form">
+                        <label for="multiboutique-new-name">Nouvelle boutique</label>
+                        <input id="multiboutique-new-name" maxlength="100" required>
+                        <button type="submit" class="btn-primary multiboutique-loading-button">${contenuBoutonBoutiqueStock("Créer", "Création…")}</button>
+                    </form>
+                    <p id="multiboutique-manage-message" role="status" aria-live="polite"></p>
+                    <h3 id="multiboutique-list-title">Boutiques</h3>
+                    <p class="multiboutique-manage-loading" role="status" hidden>
+                        <span class="multiboutique-button-spinner" aria-hidden="true"></span>
+                        Chargement des boutiques…
+                    </p>
+                    <p id="multiboutique-list-status" role="status"></p>
+                    <ul id="multiboutique-manage-list" aria-labelledby="multiboutique-list-title"></ul>
+                </div>
+            </section>`;
+        document.body.appendChild(modal);
+        modal.addEventListener("close", () => modal.remove(), { once: true });
+        modal.addEventListener("click", e => {
+            if (e.target === modal || e.target.closest("[data-store-close]")) modal.close();
+        });
+        modal.querySelector("#multiboutique-create-form")?.addEventListener("submit", async e => {
+            e.preventDefault();
+            const bouton = e.currentTarget.querySelector("button[type=submit]");
+            if (bouton.disabled) return;
+            const field = modal.querySelector("#multiboutique-new-name");
+            const message = modal.querySelector("#multiboutique-manage-message");
+            delete message.dataset.type;
+            message.textContent = "";
+            definirChargementBoutonBoutiqueStock(bouton, true);
+            field.readOnly = true;
+            try {
+                const result = await apiPost("creerBoutique", {nom:field.value.trim()});
+                if (!result?.success) throw new Error(result?.message || "Création impossible.");
+                field.value = "";
+                message.textContent = result.message || "Boutique créée.";
+                invaliderDonneesBoutiquesVisibl();
+                await Promise.all([chargerStockDonnees(), actualiserListeBoutiquesGestion(modal)]);
+            } catch (error) {
+                message.textContent = error.message || "Création impossible.";
+            } finally {
+                field.readOnly = false;
+                definirChargementBoutonBoutiqueStock(bouton, false);
+            }
+        });
+        modal.showModal();
+    }
+    actualiserListeBoutiquesGestion(modal, true);
+}
+
+async function actualiserListeBoutiquesGestion(modal, reutiliser = false) {
+    const list = modal.querySelector("#multiboutique-manage-list");
+    const status = modal.querySelector("#multiboutique-list-status");
+    const loader = modal.querySelector(".multiboutique-manage-loading");
+    const lecture = {};
+    lecturesListeBoutiquesStock.set(modal, lecture);
+    loader.hidden = false;
+    status.textContent = "";
+    let result;
+    try {
+        result = await lireDonneesBoutiquesVisibl("getBoutiques", "", reutiliser);
+        if (lecturesListeBoutiquesStock.get(modal) !== lecture || !modal.open) return false;
+        if (!result?.success) throw new Error(result?.message || "Chargement impossible.");
+    } catch (error) {
+        if (lecturesListeBoutiquesStock.get(modal) === lecture && modal.open) {
+            status.textContent = error.message || "Chargement impossible.";
+        }
+        return false;
+    } finally {
+        if (lecturesListeBoutiquesStock.get(modal) === lecture) loader.hidden = true;
+    }
+    boutiquesStock = Array.isArray(result.data) ? result.data : [];
+    alimenterSelecteurBoutiquesStock();
+    status.textContent = boutiquesStock.length ? "" : "Aucune boutique.";
+    list.innerHTML = boutiquesStock.map(b => `
+        <li class="multiboutique-store-row">
+            <div class="multiboutique-store-details">
+                <strong>${echapperHTMLStock(b.nom)}</strong>
+                <small class="multiboutique-store-status" data-active="${b.active ? "true" : "false"}">${b.active ? "Active" : "Inactive"}</small>
+            </div>
+            <div class="multiboutique-store-actions">
+                <button type="button" data-rename-store="${echapperHTMLStock(b.idBoutique)}">Renommer</button>
+                <button type="button" data-toggle-store="${echapperHTMLStock(b.idBoutique)}">${b.active ? "Désactiver" : "Réactiver"}</button>
+            </div>
+        </li>`).join("");
+    list.querySelectorAll("[data-rename-store], [data-toggle-store]").forEach(button => button.addEventListener("click", () => {
+        const renommer = button.hasAttribute("data-rename-store");
+        const id = renommer ? button.dataset.renameStore : button.dataset.toggleStore;
+        const boutique = boutiquesStock.find(b => String(b.idBoutique) === id);
+        if (boutique) ouvrirActionBoutiqueStock(modal, button, boutique, renommer);
+    }));
+    return true;
+}
+
+function ouvrirActionBoutiqueStock(modal, bouton, boutique, renommer) {
+    const ancienFormulaire = modal.querySelector(".multiboutique-store-editor");
+    if (ancienFormulaire?.getAttribute("aria-busy") === "true") return;
+    ancienFormulaire?.remove();
+
+    const message = modal.querySelector("#multiboutique-manage-message");
+    message.textContent = "";
+    const activer = !boutique.active;
+    const verbe = activer ? "Réactiver" : "Désactiver";
+    const formulaire = document.createElement("form");
+    formulaire.className = "multiboutique-store-editor";
+    formulaire.setAttribute("aria-labelledby", "multiboutique-action-title");
+    formulaire.innerHTML = `
+        <h4 id="multiboutique-action-title"></h4>
+        ${renommer ? '<label for="multiboutique-edit-name">Nom de la boutique</label><input id="multiboutique-edit-name" type="text" maxlength="100" required>' : ""}
+        <p class="multiboutique-action-error" role="alert"></p>
+        <div class="multiboutique-editor-actions">
+            <button type="button" class="btn-secondary" data-cancel-store-action>Annuler</button>
+            <button type="submit" class="btn-primary multiboutique-loading-button">${contenuBoutonBoutiqueStock(
+                renommer ? "Enregistrer" : verbe,
+                renommer ? "Renommage…" : activer ? "Réactivation…" : "Désactivation…"
+            )}</button>
+        </div>`;
+    formulaire.querySelector("h4").textContent = renommer
+        ? "Renommer la boutique"
+        : `${verbe} « ${boutique.nom} » ?`;
+    const champ = formulaire.querySelector("input");
+    const annuler = formulaire.querySelector("[data-cancel-store-action]");
+    const envoyer = formulaire.querySelector("button[type=submit]");
+    const erreur = formulaire.querySelector("[role=alert]");
+    const ligne = bouton.closest(".multiboutique-store-row");
+    ligne.appendChild(formulaire);
+    if (champ) {
+        champ.value = boutique.nom;
+        champ.focus();
+        champ.select();
+    } else {
+        annuler.focus();
+    }
+    annuler.addEventListener("click", () => {
+        formulaire.remove();
+        bouton.focus();
+    });
+
+    formulaire.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (envoyer.disabled) return;
+        const nom = champ?.value.trim();
+        erreur.textContent = "";
+        if (renommer && !nom) {
+            erreur.textContent = "Saisissez un nom de boutique.";
+            champ.focus();
+            return;
+        }
+        formulaire.setAttribute("aria-busy", "true");
+        definirChargementBoutonBoutiqueStock(envoyer, true);
+        annuler.disabled = true;
+        if (champ) champ.readOnly = true;
+        const actions = modal.querySelectorAll("[data-rename-store], [data-toggle-store]");
+        actions.forEach(action => { action.disabled = true; });
+        try {
+            const response = await apiPost(
+                renommer ? "renommerBoutique" : "changerStatutBoutique",
+                renommer ? { idBoutique: boutique.idBoutique, nom } : { idBoutique: boutique.idBoutique, active: activer }
+            );
+            if (!response?.success) throw new Error(response?.message || "La modification de la boutique a échoué.");
+            invaliderDonneesBoutiquesVisibl();
+            if (renommer) {
+                boutique.nom = nom;
+                ligne.querySelector("strong").textContent = nom;
+            } else {
+                boutique.active = activer;
+                const statut = ligne.querySelector(".multiboutique-store-status");
+                statut.dataset.active = String(activer);
+                statut.textContent = activer ? "Active" : "Inactive";
+                bouton.textContent = activer ? "Désactiver" : "Réactiver";
+            }
+            alimenterSelecteurBoutiquesStock();
+            formulaire.remove();
+            message.dataset.type = "success";
+            message.textContent = response.message || (renommer ? "Boutique renommée." : activer ? "Boutique réactivée." : "Boutique désactivée.");
+            await actualiserListeBoutiquesGestion(modal);
+            message.tabIndex = -1;
+            message.focus();
+        } catch (error) {
+            erreur.textContent = error.message || "Impossible de joindre le serveur. Réessayez.";
+        } finally {
+            formulaire.removeAttribute("aria-busy");
+            definirChargementBoutonBoutiqueStock(envoyer, false);
+            annuler.disabled = false;
+            if (champ) champ.readOnly = false;
+            actions.forEach(action => { action.disabled = false; });
+        }
+    });
+}
+
+function normaliserRechercheStock(valeur) {
+    return String(valeur).normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+}
+
 function appliquerFiltresStock() {
-    const recherche = String(
+    const recherche = normaliserRechercheStock(
         document.getElementById("stock-search-input")?.value ||
         document.getElementById("header-stock-search-input")?.value || ""
-    ).trim().toLowerCase();
+    );
 
     const etat = String(
         document.getElementById("stock-status-filter")?.value || ""
     ).trim().toLowerCase();
 
     stockProduitsFiltres = stockProduits.filter(produit => {
-        const texte = [produit.reference, produit.produit, produit.idProduit]
-            .join(" ").toLowerCase();
+        const texte = normaliserRechercheStock([produit.reference, produit.produit, produit.idProduit].join(" "));
         return (!recherche || texte.includes(recherche)) &&
                (!etat || produit.etat === etat);
     });
@@ -207,7 +493,7 @@ function afficherPaginationStock() {
 }
 
 
-function exporterStockExcel() {
+async function exporterStockExcel() {
     const lignes = stockProduitsFiltres.length ? stockProduitsFiltres : stockProduits;
     if (!lignes.length) {
         afficherMessageStock("Aucune donnée de stock à exporter.");
@@ -227,6 +513,7 @@ function exporterStockExcel() {
         "Dernière mise à jour": p.derniereMiseAJour
     }));
 
+    await chargerBibliothequeExport("excel");
     if (window.XLSX?.utils) {
         const feuille = XLSX.utils.json_to_sheet(donnees);
         const classeur = XLSX.utils.book_new();

@@ -8,6 +8,10 @@ let mouvementsStockFiltres = [];
 let stockReference = [];
 let pageMouvement = 1;
 let taillePageMouvement = 10;
+let boutiquesMouvement = [];
+let idBoutiqueMouvement = "";
+let stockParBoutiqueMouvement = [];
+const CLE_BOUTIQUE_MOUVEMENT = "visibl:stock:idBoutique";
 
 document.addEventListener("DOMContentLoaded", () => {
     const modal = document.getElementById("manual-adjustment-modal");
@@ -23,11 +27,23 @@ document.addEventListener("DOMContentLoaded", () => {
 function initialiserMouvementsStock() {
     if (typeof requireAuth === "function" && !requireAuth()) return;
 
+    const requested = new URLSearchParams(location.search).get("idBoutique") || "";
+    try { idBoutiqueMouvement = requested || sessionStorage.getItem(CLE_BOUTIQUE_MOUVEMENT) || ""; } catch (_) { idBoutiqueMouvement = requested; }
+    document.getElementById("movement-store-selector")?.addEventListener("change", event => {
+        idBoutiqueMouvement = event.target.value || "";
+        try { sessionStorage.setItem(CLE_BOUTIQUE_MOUVEMENT, idBoutiqueMouvement); } catch (_) {}
+        chargerMouvementsStock();
+    });
+    document.getElementById("create-store-transfer-btn")?.addEventListener("click", ouvrirTransfertBoutiques);
+    document.getElementById("create-store-transfer-menu-btn")?.addEventListener("click", ouvrirTransfertBoutiques);
+
     document.getElementById("refresh-stock-movements-btn")
         ?.addEventListener("click", chargerMouvementsStock);
 
     ["header-stock-movements-search-input","stock-movement-type-filter","stock-movement-date-from"]
         .forEach(id => document.getElementById(id)?.addEventListener("input", appliquerFiltresMouvements));
+    document.getElementById("header-stock-movements-search-btn")
+        ?.addEventListener("click", appliquerFiltresMouvements);
 
     document.getElementById("reset-stock-movements-filters")
         ?.addEventListener("click", reinitialiserFiltresMouvements);
@@ -62,33 +78,228 @@ function initialiserMouvementsStock() {
         ?.addEventListener("change", recalculerAjustement);
     document.getElementById("manual-adjustment-quantity")
         ?.addEventListener("input", recalculerAjustement);
+    ["manual-adjustment-store","manual-adjustment-product","manual-adjustment-type","manual-adjustment-quantity","manual-adjustment-comment"].forEach(id => document.getElementById(id)?.addEventListener("input", () => { const form = document.getElementById("manual-adjustment-form"); if (form) delete form.dataset.idempotencyKey; }));
+    document.getElementById("manual-adjustment-store")?.addEventListener("change", () => { alimenterProduitsAjustement(); recalculerAjustement(); });
 
     chargerMouvementsStock();
 }
 
-async function chargerMouvementsStock() {
+function chargerMouvementsStock(...args) {
+    return chargerEcranVisibl("Chargement des mouvements de stock…", () => chargerMouvementsStockDonnees(...args));
+}
+
+async function chargerMouvementsStockDonnees() {
     const tbody = document.getElementById("stock-movements-table-body");
-    if (tbody) tbody.innerHTML = `<tr><td colspan="11" class="table-message">Chargement des mouvements...</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="12" class="table-message">Chargement des mouvements...</td></tr>`;
 
     try {
-        const [resMvt, resStock] = await Promise.all([
-            apiGet("getMouvementsStock"),
-            apiGet("getStock")
+        const [resStores, resMvt, resStock] = await Promise.all([
+            lireDonneesBoutiquesVisibl("getBoutiques"),
+            apiGet("getMouvementsStockParBoutique", idBoutiqueMouvement ? {idBoutique:idBoutiqueMouvement} : {}),
+            lireDonneesBoutiquesVisibl("getStockParBoutique", idBoutiqueMouvement)
         ]);
 
+        if (!resStores?.success) throw new Error(resStores?.message || "Impossible de charger les boutiques.");
         if (!resMvt?.success) throw new Error(resMvt?.message || "Impossible de charger les mouvements.");
 
+        boutiquesMouvement = Array.isArray(resStores.data) ? resStores.data : [];
+        alimenterSelecteurBoutiquesMouvement();
         mouvementsStock = Array.isArray(resMvt.data) ? resMvt.data : [];
         mouvementsStockFiltres = [...mouvementsStock];
-        stockReference = resStock?.success && Array.isArray(resStock.data) ? resStock.data : [];
+        stockParBoutiqueMouvement = resStock?.success && Array.isArray(resStock.data) ? resStock.data : [];
+        stockReference = idBoutiqueMouvement ? stockParBoutiqueMouvement : agregerStockToutesBoutiquesMouvement(stockParBoutiqueMouvement);
 
+        alimenterSelecteurBoutiqueAjustement();
         alimenterProduitsAjustement();
         mettreAJourKpiMouvements(resMvt.meta || {});
         pageMouvement = 1;
         afficherMouvements();
     } catch (error) {
         console.error(error);
-        if (tbody) tbody.innerHTML = `<tr><td colspan="11" class="error-row">${echapper(error.message)}</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="12" class="error-row">${echapper(error.message)}</td></tr>`;
+    }
+}
+
+function alimenterSelecteurBoutiquesMouvement() {
+    const select = document.getElementById("movement-store-selector");
+    if (!select) return;
+    select.innerHTML = '<option value="">Toutes les boutiques</option>' + boutiquesMouvement.map(b =>
+        `<option value="${echapper(b.idBoutique)}">${echapper(b.nom)}${b.active ? "" : " (inactive)"}</option>`
+    ).join("");
+    select.value = boutiquesMouvement.some(b => b.idBoutique === idBoutiqueMouvement) ? idBoutiqueMouvement : "";
+}
+
+function alimenterSelecteurBoutiqueAjustement() {
+    const select = document.getElementById("manual-adjustment-store");
+    if (!select) return;
+    const previous = select.value || idBoutiqueMouvement;
+    select.innerHTML = '<option value="">Sélectionner une boutique active</option>' + boutiquesMouvement.filter(b => b.active).map(b =>
+        `<option value="${echapper(b.idBoutique)}">${echapper(b.nom)}</option>`
+    ).join("");
+    select.value = boutiquesMouvement.some(b => b.idBoutique === previous && b.active) ? previous : "";
+}
+
+function agregerStockToutesBoutiquesMouvement(rows) {
+    const groupes = new Map();
+    (rows || []).forEach(p => {
+        if (!groupes.has(p.idProduit)) groupes.set(p.idProduit, {...p});
+        else {
+            const g = groupes.get(p.idProduit);
+            ["stockPhysique","stockReserve","stockNonVendable","stockVendable"].forEach(k => g[k] = Number(g[k] || 0) + Number(p[k] || 0));
+            g.stockDisponible = g.stockVendable;
+        }
+    });
+    return Array.from(groupes.values());
+}
+
+async function ouvrirTransfertBoutiques() {
+    if (document.getElementById("store-transfer-modal")) return;
+    let modal;
+    try {
+        modal = document.createElement("dialog");
+        modal.id = "store-transfer-modal";
+        modal.setAttribute("aria-labelledby", "store-transfer-title");
+        modal.setAttribute("aria-describedby", "store-transfer-description");
+        modal.innerHTML = `
+            <header class="store-transfer-header">
+                <div>
+                    <h2 id="store-transfer-title">Transfert entre boutiques</h2>
+                    <p id="store-transfer-description">Le transfert est enregistré comme une transaction liée et ne change pas le stock global.</p>
+                </div>
+                <button type="button" class="store-transfer-close" data-transfer-close aria-label="Fermer" autofocus>×</button>
+            </header>
+            <form id="store-transfer-form">
+                <fieldset class="store-transfer-fields">
+                    <div class="multiboutique-transfer-route">
+                        <label>Source<select name="source" required disabled><option>Chargement…</option></select></label>
+                        <label>Destination<select name="destination" required disabled><option>Chargement…</option></select></label>
+                    </div>
+                    <h3>Produits à transférer</h3>
+                    <p class="store-transfer-loading" role="status">
+                        <span class="manual-adjustment-spinner" aria-hidden="true"></span>
+                        <span>Chargement des boutiques et du stock…</span>
+                    </p>
+                    <div id="store-transfer-lines"></div>
+                    <button type="button" class="btn-secondary" id="store-transfer-add-line" disabled>Ajouter un produit</button>
+                    <label class="multiboutique-observation">Motif / observation<textarea name="commentaire" maxlength="500"></textarea></label>
+                </fieldset>
+                <footer class="store-transfer-footer">
+                    <p id="store-transfer-message" role="status" aria-live="polite"></p>
+                    <div class="store-transfer-actions">
+                        <button type="button" class="btn-secondary" data-transfer-close>Annuler</button>
+                        <button type="submit" class="btn-primary store-transfer-submit" disabled>
+                            <span class="store-transfer-submit-label">Valider le transfert</span>
+                            <span class="store-transfer-submit-progress">
+                                <span class="manual-adjustment-spinner" aria-hidden="true"></span>
+                                Transfert en cours…
+                            </span>
+                        </button>
+                    </div>
+                </footer>
+            </form>`;
+        document.body.appendChild(modal);
+        const form = modal.querySelector("#store-transfer-form");
+        const button = form.querySelector('button[type="submit"]');
+        const fields = form.querySelector("fieldset");
+        const closeButtons = modal.querySelectorAll("[data-transfer-close]");
+        let transfertEnCours = false;
+        const close = () => { if (!transfertEnCours) modal.close(); };
+        closeButtons.forEach(b => b.addEventListener("click", close));
+        modal.addEventListener("click", e => { if (e.target === modal) close(); });
+        modal.addEventListener("cancel", e => { if (transfertEnCours) e.preventDefault(); });
+        modal.addEventListener("close", () => modal.remove(), { once: true });
+        const { source, destination } = form.elements;
+        const lines = modal.querySelector("#store-transfer-lines");
+        const loader = modal.querySelector(".store-transfer-loading");
+        const ajout = modal.querySelector("#store-transfer-add-line");
+        const message = modal.querySelector("#store-transfer-message");
+        modal.showModal();
+
+        const [stores, stocks] = await Promise.all([
+            lireDonneesBoutiquesVisibl("getBoutiques", "", true).then(response => {
+                if (!response?.success) throw new Error(response?.message || "Impossible de charger les boutiques.");
+                const actives = (response.data || []).filter(b => b.active);
+                if (actives.length < 2) throw new Error("Il faut au moins deux boutiques actives pour effectuer un transfert.");
+                if (modal.open && !loader.hidden) {
+                    const options = actives.map(b => `<option value="${echapper(b.idBoutique)}">${echapper(b.nom)}</option>`).join("");
+                    source.innerHTML = destination.innerHTML = options;
+                    if (actives.some(b => b.idBoutique === idBoutiqueMouvement)) source.value = idBoutiqueMouvement;
+                    destination.value = actives.find(b => b.idBoutique !== source.value).idBoutique;
+                    source.disabled = destination.disabled = false;
+                    loader.lastElementChild.textContent = "Chargement du stock…";
+                }
+                return actives;
+            }),
+            lireDonneesBoutiquesVisibl("getStockParBoutique", "", true).then(response => {
+                if (!response?.success) throw new Error(response?.message || "Le stock par boutique n'est pas encore disponible.");
+                return response.data || [];
+            })
+        ]);
+        if (!modal.open) return;
+        loader.hidden = true;
+        ajout.disabled = button.disabled = false;
+        const remplirProduits = select => {
+            const store = source.value;
+            select.innerHTML = '<option value="">Choisir un produit</option>' + stocks.filter(p => p.idBoutique === store && Number(p.stockVendable) > 0).map(p=>`<option value="${echapper(p.idProduit)}" data-stock="${Number(p.stockVendable)||0}">${echapper(p.produit || p.idProduit)} — disponible ${formatQ(p.stockVendable)}</option>`).join("");
+        };
+        const ajouterLigne = () => {
+            const row = document.createElement("div");
+            row.className = "multiboutique-transfer-line";
+            row.innerHTML = `<label>Produit<select required></select></label>
+                <label>Quantité<input type="number" min="1" step="1" required></label>
+                <button type="button" aria-label="Retirer la ligne">×</button>`;
+            remplirProduits(row.querySelector("select"));
+            row.querySelector("button").addEventListener("click", () => row.remove());
+            lines.appendChild(row);
+        };
+        ajout.addEventListener("click", ajouterLigne);
+        source.addEventListener("change", () => lines.querySelectorAll("select").forEach(remplirProduits));
+        destination.addEventListener("change", () => { if (destination.value === source.value) destination.value = stores.find(s=>s.idBoutique!==source.value)?.idBoutique || ""; });
+        ajouterLigne();
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            if (button.disabled) return;
+            const products = Array.from(lines.querySelectorAll(".multiboutique-transfer-line")).map(row=>({idProduit:row.querySelector("select").value,quantite:Number(row.querySelector("input").value)}));
+            const idempotence = typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : `TRF-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            message.textContent = "";
+            delete message.dataset.type;
+            button.disabled = fields.disabled = true;
+            transfertEnCours = true;
+            button.setAttribute("aria-busy", "true");
+            closeButtons.forEach(b => { b.disabled = true; });
+            let transfertValide = false;
+            try {
+                const result = await apiPost("creerTransfertBoutiques", {idBoutiqueSource:source.value,idBoutiqueDestination:destination.value,produits:products,commentaire:form.elements.commentaire.value,cleIdempotence:idempotence});
+                if (!result?.success) throw new Error(result?.message || "Transfert impossible.");
+                transfertValide = true;
+                invaliderDonneesBoutiquesVisibl();
+                message.dataset.type = "success";
+                message.textContent = result.message || "Transfert enregistré.";
+                await chargerMouvementsStock();
+            } catch (error) {
+                message.dataset.type = transfertValide ? "success" : "error";
+                message.textContent = transfertValide ? "Transfert enregistré. Actualisation des mouvements impossible." : (error.message || "Transfert impossible.");
+            } finally {
+                button.removeAttribute("aria-busy");
+                if (transfertValide) {
+                    window.setTimeout(() => modal.close(), 400);
+                } else {
+                    transfertEnCours = false;
+                    button.disabled = fields.disabled = false;
+                    closeButtons.forEach(b => { b.disabled = false; });
+                }
+            }
+        });
+    } catch (error) {
+        if (!modal?.open) {
+            if (!modal) afficherToastLocal(error.message);
+            else modal.remove();
+            return;
+        }
+        modal.querySelector(".store-transfer-loading").hidden = true;
+        const message = modal.querySelector("#store-transfer-message");
+        message.dataset.type = "error";
+        message.textContent = error.message;
     }
 }
 
@@ -125,6 +336,16 @@ function reinitialiserFiltresMouvements() {
     afficherMouvements();
 }
 
+function quantiteAfficheeMouvement(mouvement) {
+    const quantite = Number(mouvement.quantite || 0);
+    const type = String(mouvement.typeMouvement || "").trim().toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    // Le journal enregistre une magnitude positive sur les deux lignes d'un transfert.
+    if (type === "transfert entre boutiques - sortie") return -Math.abs(quantite);
+    if (type === "transfert entre boutiques - entree") return Math.abs(quantite);
+    return quantite;
+}
+
 function afficherMouvements() {
     const tbody = document.getElementById("stock-movements-table-body");
     if (!tbody) return;
@@ -136,12 +357,13 @@ function afficherMouvements() {
 
     tbody.innerHTML = lignes.length ? lignes.map((m,index) => {
         const typeClasse=classeTypeMouvement(m.typeMouvement);
-        const quantite=Number(m.quantite||0);
+        const quantite = quantiteAfficheeMouvement(m);
         return `
         <tr>
             <td>${echapper(m.date || "—")}</td>
             <td>${echapper(m.heure || "—")}</td>
             <td>${echapper(m.produit || m.idProduit || "—")}</td>
+            <td>${echapper(m.boutique || "—")}</td>
             <td><span class="movement-type-badge ${typeClasse}">${echapper(m.typeMouvement || "—")}</span></td>
             <td><strong class="movement-quantity ${quantite>0?"movement-quantity-positive":quantite<0?"movement-quantity-negative":""}">${quantite>0?"+":""}${formatQ(quantite)}</strong></td>
             <td>${formatQ(m.stockAvant)}</td>
@@ -151,7 +373,7 @@ function afficherMouvements() {
             <td>${echapper(m.utilisateur || m.idUtilisateur || "SYSTEM")}</td>
             <td>${echapper(m.commentaire || "—")}</td>
         </tr>`;
-    }).join("") : `<tr><td colspan="11" class="empty-table-message">Aucun mouvement trouvé.</td></tr>`;
+    }).join("") : `<tr><td colspan="12" class="empty-table-message">Aucun mouvement trouvé.</td></tr>`;
 
     const resume = document.getElementById("stock-movements-pagination-summary");
     if (resume) resume.textContent = `${mouvementsStockFiltres.length} mouvement(s)`;
@@ -183,6 +405,7 @@ function mettreAJourKpiMouvements(meta) {
 function ouvrirAjustementManuel() {
     const modal = document.getElementById("manual-adjustment-modal");
     document.getElementById("manual-adjustment-form")?.reset();
+    alimenterSelecteurBoutiqueAjustement();
     alimenterProduitsAjustement();
     recalculerAjustement();
     if (modal) {
@@ -205,8 +428,10 @@ function alimenterProduitsAjustement() {
     const select = document.getElementById("manual-adjustment-product");
     if (!select) return;
     const valeur = select.value;
+    const storeId = document.getElementById("manual-adjustment-store")?.value || "";
+    const source = stockReference.filter(p => !storeId || p.idBoutique === storeId);
     select.innerHTML = `<option value="">Sélectionner un produit</option>` +
-        stockReference.map(p => `<option value="${echapper(p.idProduit)}">${echapper(p.produit || p.idProduit)} — vendable ${formatQ(p.stockVendable ?? p.stockDisponible)}</option>`).join("");
+        source.map(p => `<option value="${echapper(p.idProduit)}">${echapper(p.produit || p.idProduit)} — vendable ${formatQ(p.stockVendable ?? p.stockDisponible)}</option>`).join("");
     if ([...select.options].some(o => o.value === valeur)) select.value = valeur;
 }
 
@@ -214,7 +439,8 @@ function recalculerAjustement() {
     const id = document.getElementById("manual-adjustment-product")?.value || "";
     const type = String(document.getElementById("manual-adjustment-type")?.value || "").toLowerCase();
     const q = Math.max(0, Math.trunc(Number(document.getElementById("manual-adjustment-quantity")?.value || 0)));
-    const p = stockReference.find(x => String(x.idProduit) === id);
+    const storeId = document.getElementById("manual-adjustment-store")?.value || "";
+    const p = stockReference.find(x => String(x.idProduit) === id && (!storeId || x.idBoutique === storeId));
 
     const avant = p ? Number(p.stockPhysique || 0) : 0;
     let apres = avant;
@@ -245,11 +471,14 @@ async function enregistrerAjustementManuel(event) {
 
     const data = {
         idProduit: document.getElementById("manual-adjustment-product")?.value || "",
+        idBoutique: document.getElementById("manual-adjustment-store")?.value || "",
         typeMouvement: document.getElementById("manual-adjustment-type")?.value || "",
         quantite: Number(document.getElementById("manual-adjustment-quantity")?.value || 0),
         commentaire: document.getElementById("manual-adjustment-comment")?.value || "",
         idUtilisateur: obtenirUtilisateurCourant()
     };
+    if (!formulaire.dataset.idempotencyKey) formulaire.dataset.idempotencyKey = globalThis.crypto?.randomUUID?.() || `adj-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    data.cleIdempotence = formulaire.dataset.idempotencyKey;
 
     const message = document.getElementById("manual-adjustment-form-message");
     if (message) {
@@ -269,7 +498,7 @@ async function enregistrerAjustementManuel(event) {
             throw new Error("La fonction apiPost est indisponible.");
         }
 
-        const res = await apiPost("createMouvementStock", data);
+        const res = await apiPost("createMouvementStockBoutique", data);
 
         if (!res?.success) {
             throw new Error(
@@ -279,6 +508,8 @@ async function enregistrerAjustementManuel(event) {
         }
 
         fermerAjustementManuel();
+        delete formulaire.dataset.idempotencyKey;
+        invaliderDonneesBoutiquesVisibl();
         await chargerMouvementsStock();
         afficherToastLocal(
             res.message ||
@@ -304,7 +535,7 @@ async function enregistrerAjustementManuel(event) {
 }
 
 
-function exporterMouvementsExcel() {
+async function exporterMouvementsExcel() {
     const lignes = mouvementsStockFiltres.length ? mouvementsStockFiltres : mouvementsStock;
     if (!lignes.length) {
         afficherToastLocal("Aucun mouvement à exporter.");
@@ -315,8 +546,9 @@ function exporterMouvementsExcel() {
         "Date": m.date || "",
         "Heure": m.heure || "",
         "Produit": m.produit || m.idProduit || "",
+        "Boutique": m.boutique || m.idBoutique || "",
         "Type de mouvement": m.typeMouvement || "",
-        "Quantité": Number(m.quantite || 0),
+        "Quantité": quantiteAfficheeMouvement(m),
         "Stock avant": Number(m.stockAvant || 0),
         "Stock après": Number(m.stockApres || 0),
         "Référence": m.reference || "",
@@ -325,6 +557,7 @@ function exporterMouvementsExcel() {
         "Commentaire": m.commentaire || ""
     }));
 
+    await chargerBibliothequeExport("excel");
     if (window.XLSX?.utils) {
         const feuille = XLSX.utils.json_to_sheet(donnees);
         const classeur = XLSX.utils.book_new();

@@ -1131,6 +1131,278 @@ body:not(.visibl-selection-mode) td:has(input[type="checkbox"][class*="select"])
     display: none !important;
 }
 
+.multiboutique-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px;padding:12px 14px;background:#fff;border:1px solid #e7ebf0;border-radius:12px}
+.multiboutique-toolbar label{font-weight:600;color:#344054}
+.multiboutique-toolbar select{min-width:210px;max-width:100%;padding:9px 12px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;color:#1d2939}
+@media (max-width: 520px) {
+    .multiboutique-toolbar { align-items: stretch; }
+    .multiboutique-toolbar label { width: 100%; }
+    .multiboutique-toolbar select,
+    .multiboutique-toolbar button { width: 100%; min-width: 0; }
+}
+
+#multiboutique-manage-modal {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: min(42rem, calc(100% - 2rem));
+    max-width: none;
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    background: #fff;
+    color: #1e293b;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, .28);
+}
+
+#multiboutique-manage-modal::backdrop {
+    background: rgba(15, 23, 42, .6);
+}
+
+body:has(#multiboutique-manage-modal[open]) {
+    overflow: hidden;
+}
+
+.multiboutique-manage-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px clamp(14px, 4vw, 24px);
+    border-bottom: 1px solid #e2e8f0;
+    background: #fff;
+}
+
+.multiboutique-manage-header h2,
+.multiboutique-manage-body h3 {
+    margin: 0;
+    color: #0f172a;
+}
+
+.multiboutique-manage-header h2 { font-size: 1.25rem; }
+.multiboutique-manage-body h3 { font-size: 1rem; }
+.multiboutique-manage-header p {
+    margin: 5px 0 0;
+    font-size: .875rem;
+    color: #475569;
+}
+
+.multiboutique-manage-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #334155;
+    font: inherit;
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+
+.multiboutique-manage-body {
+    padding: 18px clamp(14px, 4vw, 24px) 24px;
+}
+
+.multiboutique-create-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.multiboutique-create-form label { grid-column: 1 / -1; font-weight: 600; }
+.multiboutique-create-form input {
+    min-width: 0;
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+.multiboutique-create-form button { min-height: 42px; justify-content: center; }
+#multiboutique-manage-message,
+#multiboutique-list-status { margin: 10px 0; color: #475569; overflow-wrap: anywhere; }
+#multiboutique-manage-message:empty,
+#multiboutique-list-status:empty { margin: 0; }
+#multiboutique-manage-message[data-type="success"]:not(:empty) {
+    padding: 10px 12px;
+    border: 1px solid #bbf7d0;
+    border-radius: 8px;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.multiboutique-manage-body h3 { margin-top: 20px; }
+#multiboutique-manage-list {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.multiboutique-store-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+.multiboutique-store-details { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.multiboutique-store-details strong { overflow-wrap: anywhere; }
+.multiboutique-store-status {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+}
+.multiboutique-store-status[data-active="true"] { background: #dcfce7; color: #166534; }
+.multiboutique-store-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.multiboutique-store-details { flex: 1; }
+.multiboutique-store-actions button {
+    min-height: 36px;
+    padding: 7px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: .8125rem;
+    cursor: pointer;
+}
+.multiboutique-manage-close:hover,
+.multiboutique-store-actions button:hover { background: #eef2f7; }
+#multiboutique-manage-modal :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.multiboutique-store-editor {
+    display: grid;
+    flex: 1 0 100%;
+    gap: 10px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 14px;
+    border: 1px solid #dbe4ef;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.multiboutique-store-editor h4 { margin: 0; color: #0f172a; overflow-wrap: anywhere; }
+.multiboutique-store-editor label { font-weight: 600; }
+.multiboutique-store-editor input {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+.multiboutique-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.multiboutique-editor-actions button { min-height: 42px; justify-content: center; }
+.multiboutique-button-content {
+    display: grid;
+    place-items: center;
+}
+.multiboutique-button-label,
+.multiboutique-button-progress {
+    grid-area: 1 / 1;
+}
+.multiboutique-button-progress {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    visibility: hidden;
+}
+.multiboutique-loading-button[aria-busy="true"] {
+    cursor: wait;
+    opacity: .85;
+}
+.multiboutique-loading-button[aria-busy="true"] .multiboutique-button-label {
+    visibility: hidden;
+}
+.multiboutique-loading-button[aria-busy="true"] .multiboutique-button-progress {
+    visibility: visible;
+}
+.multiboutique-button-spinner {
+    box-sizing: border-box;
+    flex: 0 0 12px;
+    width: 12px;
+    height: 12px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+}
+.multiboutique-loading-button[aria-busy="true"] .multiboutique-button-spinner {
+    animation: vlRotate .7s linear infinite;
+}
+.multiboutique-manage-loading:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 0;
+    color: #475569;
+    font-size: .875rem;
+}
+.multiboutique-manage-loading .multiboutique-button-spinner {
+    animation: vlRotate .7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .multiboutique-loading-button[aria-busy="true"] .multiboutique-button-spinner,
+    .multiboutique-manage-loading .multiboutique-button-spinner {
+        animation: none;
+    }
+}
+.multiboutique-action-error { margin: 0; overflow-wrap: anywhere; }
+.multiboutique-action-error:empty { display: none; }
+.multiboutique-action-error:not(:empty) {
+    padding: 8px 10px;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: #991b1b;
+}
+
+@media (max-width: 520px) {
+    #multiboutique-manage-modal {
+        width: calc(100% - 1rem);
+        max-height: calc(100vh - 1rem);
+        max-height: calc(100dvh - 1rem);
+    }
+    .multiboutique-create-form { grid-template-columns: minmax(0, 1fr); }
+    #multiboutique-manage-list { grid-template-columns: minmax(0, 1fr); }
+    .multiboutique-store-row { align-items: stretch; flex-direction: column; }
+    .multiboutique-store-details,
+    .multiboutique-store-editor { flex: none; }
+    .multiboutique-store-editor { grid-template-columns: minmax(0, 1fr); }
+}
+
 
 /* ==========================================================
    STOCK — MOBILE : VOIR LES MOUVEMENTS + ACTIONS CÔTE À CÔTE

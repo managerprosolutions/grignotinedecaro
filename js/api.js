@@ -1,6 +1,34 @@
 const API_CONFIG = {
-  BASE_URL: "https://script.google.com/macros/s/AKfycby9of2wKZTZHJP2uwLsvZRTVI9uta_SZMr2SaOu2CZEIkl8T33aZmaUfvW6j-pvn81u/exec"
+  BASE_URL: "https://script.google.com/macros/s/AKfycby9oFIInHTN0xywR8pSvyewr-uIkx6exuZ4scr227Yke9X_mNPO5i5_EdhTlk9sxTgOMA/exec"
 };
+
+const lecturesBoutiquesVisibl = new Map();
+const DUREE_LECTURE_BOUTIQUES_VISIBL_MS = 10000;
+
+function lireDonneesBoutiquesVisibl(action, idBoutique = "", reutiliser = false) {
+  const cle = JSON.stringify([obtenirSessionTokenVisiblApi_(), action, idBoutique]);
+  const lecture = lecturesBoutiquesVisibl.get(cle);
+  if (lecture && (lecture.enCours || (reutiliser && Date.now() < lecture.expire))) {
+    return lecture.promesse;
+  }
+
+  const entree = { enCours: true, expire: 0 };
+  entree.promesse = Promise.resolve().then(() => apiGet(action, idBoutique ? { idBoutique } : {}))
+    .then(resultat => {
+      entree.expire = resultat?.success ? Date.now() + DUREE_LECTURE_BOUTIQUES_VISIBL_MS : 0;
+      return resultat;
+    })
+    .finally(() => {
+      entree.enCours = false;
+      if (!entree.expire && lecturesBoutiquesVisibl.get(cle) === entree) lecturesBoutiquesVisibl.delete(cle);
+    });
+  lecturesBoutiquesVisibl.set(cle, entree);
+  return entree.promesse;
+}
+
+function invaliderDonneesBoutiquesVisibl() {
+  lecturesBoutiquesVisibl.clear();
+}
 
 
 
@@ -9,81 +37,60 @@ const API_CONFIG = {
  * Le backend place ce jeton dans visibl_user.sessionToken au login.
  */
 function obtenirSessionTokenVisiblApi_() {
-  try {
-    const brut = localStorage.getItem("visibl_user");
-    if (!brut) return "";
+  return typeof getCurrentUser === "function"
+    ? String(getCurrentUser()?.sessionToken || "").trim()
+    : "";
+}
 
-    const utilisateur = JSON.parse(brut);
-    return String(
-      utilisateur &&
-      utilisateur.sessionToken
-        ? utilisateur.sessionToken
-        : ""
-    ).trim();
-  } catch (error) {
-    console.warn(
-      "Impossible de lire le jeton de session VISIBL :",
-      error
-    );
-    return "";
+function sessionPourRequeteVisibl(action, verification = false) {
+  if (!document.getElementById("visibl-session-status")) return null;
+  if (verification && action === "getPermissions") return null;
+  const token = obtenirSessionTokenVisiblApi_();
+  if (!token) throw new Error("Session non confirmée.");
+  return token;
+}
+
+function verifierReponseSessionVisibl(token, response, result) {
+  if (!token) return;
+  if (token !== obtenirSessionTokenVisiblApi_()) throw new Error("La session a changé.");
+  if (response.status === 401 || (result?.success === false && refusSessionVisibl(result))) {
+    terminerSessionVisibl();
+    throw new Error("Session refusée.");
   }
+}
+
+function erreurHttpVisibl(response) {
+  const error = new Error(`Erreur HTTP : ${response.status}`);
+  error.status = response.status;
+  return error;
 }
 
 /**
  * Envoie une requête GET vers VISIBL Backend.
  */
 async function apiGet(action, params = {}) {
-  const url = new URL(API_CONFIG.BASE_URL);
+  const session = sessionPourRequeteVisibl(action);
+  const payload = { ...params, action };
+  delete payload._session;
+  Object.entries(payload).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) payload[key] = String(value);
+  });
+  if (session) payload._session = session;
 
-  url.searchParams.set("action", action);
-
-  // Toutes les routes protégées peuvent ainsi récupérer automatiquement
-  // la session créée au login, sans modifier chaque module séparément.
-  const sessionToken = obtenirSessionTokenVisiblApi_();
-  if (
-    sessionToken &&
-    !url.searchParams.has("_session")
-  ) {
-    url.searchParams.set("_session", sessionToken);
-  }
-
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null) {
-      url.searchParams.set(key, value);
-    }
+  // Les actions de lecture gardent leur nom et dispatch, mais transportent le jeton dans le corps POST.
+  const response = await fetch(API_CONFIG.BASE_URL, {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload),
+    signal: typeof globalThis.AbortSignal?.timeout === "function" ? AbortSignal.timeout(20000) : undefined
   });
 
-  // Ces lectures doivent toujours interroger réellement le backend.
-  // Cela évite qu'un navigateur, un appareil mobile ou un cache HTTP
-  // intermédiaire renvoie une ancienne version des données / signatures.
-  const ACTIONS_GET_SANS_CACHE = new Set([
-    "getDashboard",
-    "getDashboardVersion",
-    "getRapports",
-    "getRapportsVersion",
-    "getRapportsPatch",
-    "getClients",
-    "getEtatSyncClients",
-    "getProduits",
-    "getProduitsPage",
-    "getEtatSyncProduits"
-  ]);
-
-  const sansCache = ACTIONS_GET_SANS_CACHE.has(action);
-
-  if (sansCache) {
-    url.searchParams.set("_visibl_ts", String(Date.now()));
-  }
-
-  const response = await fetch(url.toString(), {
-    cache: sansCache ? "no-store" : "default"
-  });
-
-  if (!response.ok) {
-    throw new Error(`Erreur HTTP : ${response.status}`);
-  }
-
-  return response.json();
+  verifierReponseSessionVisibl(session, response);
+  if (!response.ok) throw erreurHttpVisibl(response);
+  const resultat = await response.json();
+  verifierReponseSessionVisibl(session, response, resultat);
+  return resultat;
 }
 
 /**
@@ -167,31 +174,33 @@ function signalerActualisationRapports(action) {
 /**
  * Envoie une requête POST vers VISIBL Backend.
  */
-async function apiPost(action, data = {}) {
+async function apiPost(action, data = {}, options = {}) {
+  const verification = action === "getPermissions" && Boolean(data._session);
+  const logout = action === "logout";
+  const session = logout ? null : sessionPourRequeteVisibl(action, verification);
   const response = await fetch(API_CONFIG.BASE_URL, {
     method: "POST",
+    cache: "no-store",
+    signal: (verification || action === "login" || logout) && typeof globalThis.AbortSignal?.timeout === "function"
+      ? AbortSignal.timeout(logout ? 8000 : 20000)
+      : undefined,
     headers: {
       "Content-Type": "text/plain;charset=utf-8"
     },
+    keepalive: options.keepalive === true,
     body: JSON.stringify({
       action,
       ...data,
-      ...(
-        data && data._session
-          ? {}
-          : {
-              _session:
-                obtenirSessionTokenVisiblApi_()
-            }
-      )
+      _session: logout ? data._session || "" : session || data._session ||
+        (action === "login" ? "" : obtenirSessionTokenVisiblApi_())
     })
   });
 
-  if (!response.ok) {
-    throw new Error(`Erreur HTTP : ${response.status}`);
-  }
+  if (!logout) verifierReponseSessionVisibl(session, response);
+  if (!response.ok) throw erreurHttpVisibl(response);
 
   const resultat = await response.json();
+  if (!logout) verifierReponseSessionVisibl(session, response, resultat);
 
   if (resultat && resultat.success !== false) {
     signalerActualisationDashboard(action);

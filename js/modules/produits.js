@@ -254,6 +254,8 @@ let promesseChargementFournisseursProduits = null;
 let stockProduitsPourFiche = [];
 let promessePrechargementStockProduits = null;
 let stockProduitsPrecharge = false;
+let boutiquesProduit = [];
+let toutesBoutiquesProduitInactives = false;
 
 
 
@@ -376,6 +378,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initialiserModaleProduit();
     initialiserCalculsProduit();
     initialiserFormulaireProduit();
+    chargerBoutiquesProduit();
     initialiserUploadImageProduit();
     initialiserConsultationProduit();
     initialiserModificationProduit();
@@ -541,6 +544,7 @@ function ouvrirModaleProduit() {
     }
 
     remettreValeursParDefautProduit();
+    rendreAffectationsBoutiquesProduit();
     genererReferenceProduit();
     reinitialiserImageProduit();
 
@@ -577,8 +581,10 @@ function configurerModaleProduit(mode = "creation") {
     );
     const boutonEnregistrer =
         document.getElementById("save-product-btn");
+    const sectionBoutiques = document.querySelector(".multiboutique-product-section");
 
     const modification = mode === "modification";
+    if (sectionBoutiques) sectionBoutiques.hidden = modification;
 
     if (titre) {
         titre.textContent = modification
@@ -1558,6 +1564,7 @@ function initialiserFormulaireProduit() {
         "submit",
         enregistrerProduit
     );
+    document.getElementById("product-initial-stock")?.addEventListener("input", actualiserRepartitionStockInitialProduit);
 
     /* Point 20 — champs numériques sans spinners natifs. */
     [
@@ -1578,6 +1585,62 @@ function initialiserFormulaireProduit() {
         champ.inputMode = "decimal";
     });
 
+}
+
+async function chargerBoutiquesProduit() {
+    const conteneur = document.getElementById("product-store-allocation-list");
+    if (!conteneur) return;
+    toutesBoutiquesProduitInactives = false;
+    try {
+        const resultat = await apiGet("getBoutiques");
+        if (!resultat?.success) throw new Error(resultat?.message || "Chargement des boutiques indisponible.");
+        const boutiques = Array.isArray(resultat.data) ? resultat.data : [];
+        boutiquesProduit = boutiques.filter(b => b.active);
+        toutesBoutiquesProduitInactives = boutiques.length > 0 && !boutiquesProduit.length;
+        rendreAffectationsBoutiquesProduit();
+    } catch (error) {
+        conteneur.textContent = error.message || "Les boutiques ne sont pas disponibles. La structure multiboutique doit être initialisée.";
+    }
+}
+
+function rendreAffectationsBoutiquesProduit() {
+    const conteneur = document.getElementById("product-store-allocation-list");
+    if (!conteneur) return;
+    if (!boutiquesProduit.length) {
+        conteneur.textContent = toutesBoutiquesProduitInactives
+            ? "Toutes les boutiques sont inactives. Le produit peut être créé sans stock initial."
+            : "Aucune boutique active.";
+        return;
+    }
+    conteneur.innerHTML = boutiquesProduit.map((b, i) => `<label class="multiboutique-product-allocation-row"><input type="checkbox" data-product-store="${echapperHTML(String(b.idBoutique))}" ${i === 0 ? "checked" : ""}><span>${echapperHTML(String(b.nom))}</span><input type="number" min="0" step="1" value="${i === 0 ? Number(document.getElementById("product-initial-stock")?.value || 0) : 0}" data-product-store-qty="${echapperHTML(String(b.idBoutique))}" aria-label="Stock initial ${echapperHTML(String(b.nom))}" ${i === 0 ? "" : "disabled"}></label>`).join("");
+    conteneur.querySelectorAll("[data-product-store]").forEach(check => check.addEventListener("change", () => {
+        const qty = conteneur.querySelector(`[data-product-store-qty="${CSS.escape(check.dataset.productStore)}"]`);
+        if (qty) { qty.disabled = !check.checked; if (!check.checked) qty.value = "0"; }
+        actualiserRepartitionStockInitialProduit();
+    }));
+    conteneur.querySelectorAll("[data-product-store-qty]").forEach(input => input.addEventListener("input", actualiserRepartitionStockInitialProduit));
+    actualiserRepartitionStockInitialProduit();
+}
+
+function actualiserRepartitionStockInitialProduit() {
+    const totalField = document.getElementById("product-initial-stock");
+    const message = document.getElementById("product-store-allocation-message");
+    const container = document.getElementById("product-store-allocation-list");
+    if (!totalField || !container) return;
+    const total = Math.max(0, Math.trunc(Number(totalField.value) || 0));
+    const allocated = Array.from(container.querySelectorAll("[data-product-store-qty]"))
+        .filter(input => !input.disabled)
+        .reduce((sum, input) => sum + Math.max(0, Math.trunc(Number(input.value) || 0)), 0);
+    if (message) message.textContent = allocated === total ? "Répartition équilibrée." : `Répartition ${allocated} / ${total} unités.`;
+}
+
+function lireAffectationsBoutiquesFormulaireProduit() {
+    const container = document.getElementById("product-store-allocation-list");
+    if (!container) return [];
+    return Array.from(container.querySelectorAll("[data-product-store]:checked")).map(check => ({
+        idBoutique: check.dataset.productStore,
+        quantite: Math.max(0, Math.trunc(Number(container.querySelector(`[data-product-store-qty="${CSS.escape(check.dataset.productStore)}"]`)?.value) || 0))
+    }));
 }
 
 
@@ -1641,8 +1704,6 @@ async function enregistrerProduit(event) {
     const prixRevient = obtenirValeurNombre("product-cost-price");
     const prixVente = obtenirValeurNombre("product-sale-price");
     const prixMinimum = obtenirValeurNombre("product-minimum-price");
-    const prixMinimumRenseigne =
-        document.getElementById("product-minimum-price")?.value.trim() !== "";
 
     if (tauxTVA < 0 || tauxTVA > 18) {
         afficherMessageFormulaireProduit(
@@ -1652,7 +1713,7 @@ async function enregistrerProduit(event) {
         return;
     }
 
-    if (prixMinimumRenseigne && prixMinimum < prixRevient) {
+    if (prixMinimum < prixRevient) {
         afficherMessageFormulaireProduit(
             "Le prix minimum de vente ne peut pas être inférieur au prix de revient.",
             "error"
@@ -1660,7 +1721,7 @@ async function enregistrerProduit(event) {
         return;
     }
 
-    if (prixMinimumRenseigne && prixMinimum > prixVente) {
+    if (prixMinimum > prixVente) {
         afficherMessageFormulaireProduit(
             "Le prix minimum de vente ne peut pas être supérieur au prix de vente.",
             "error"
@@ -1752,6 +1813,22 @@ async function enregistrerProduit(event) {
         commentaire:
             obtenirValeurTexte("product-comment")
     };
+
+    if (!idProduitEnModification) {
+        const allocations = lireAffectationsBoutiquesFormulaireProduit();
+        const stockInitial = Math.max(0, Math.trunc(Number(produit.stockInitial) || 0));
+        if (toutesBoutiquesProduitInactives && stockInitial > 0) {
+            afficherMessageFormulaireProduit("Réactivez une boutique pour enregistrer du stock initial.", "error");
+            return;
+        }
+        if ((!allocations.length && !toutesBoutiquesProduitInactives) ||
+            allocations.reduce((sum, item) => sum + item.quantite, 0) !== stockInitial) {
+            afficherMessageFormulaireProduit("Affectez le produit à au moins une boutique et répartissez exactement le stock initial.", "error");
+            return;
+        }
+        produit.affectationsBoutiques = allocations.map(x => ({ idBoutique: x.idBoutique }));
+        produit.repartitionStockInitial = allocations;
+    }
 
     try {
 
@@ -2765,30 +2842,6 @@ function ouvrirModificationProduit(idProduit) {
 }
 
 
-function selectionnerFournisseurProduit(valeur) {
-
-    const select = document.getElementById("product-main-supplier");
-    const idFournisseur = String(valeur || "").trim();
-
-    if (!select) {
-        return;
-    }
-
-    if (
-        idFournisseur &&
-        !Array.from(select.options).some(
-            option => option.value === idFournisseur
-        )
-    ) {
-        const option = document.createElement("option");
-        option.value = idFournisseur;
-        option.textContent = idFournisseur;
-        option.dataset.temporary = "true";
-        select.appendChild(option);
-    }
-
-    select.value = idFournisseur;
-}
 
 
 function afficherImageExistanteFormulaireProduit(url) {
@@ -2838,6 +2891,7 @@ function initialiserConsultationProduit() {
     const boutonFermer = document.getElementById("close-product-view-modal");
     const boutonFermerFooter =
         document.getElementById("close-product-view-modal-footer");
+    initialiserAffectationsBoutiquesProduit();
 
     if (tableBody) {
 
@@ -3112,10 +3166,159 @@ async function ouvrirConsultationProduit(idProduit) {
     document.body.classList.add("modal-open");
 
     chargerStockDansFicheProduit(idProduit);
+    chargerStockParBoutiqueFicheProduit(idProduit);
+    chargerAffectationsBoutiquesProduit(idProduit);
+}
+
+async function chargerStockParBoutiqueFicheProduit(idProduit) {
+    const target = document.getElementById("view-product-store-stock");
+    if (!target) return;
+    target.textContent = "Chargement…";
+    try {
+        const balances = await apiGet("getStockParBoutique", { idProduit });
+        if (document.getElementById("product-view-modal")?.dataset.productId !== idProduit) return;
+        if (!balances?.success) throw new Error(balances?.message || "Stocks par boutique indisponibles.");
+        const rows = balances.data || [];
+        target.innerHTML = rows.length ? `<div class="table-responsive"><table><thead><tr><th>Boutique</th><th>Physique</th><th>Réservé</th><th>Non vendable</th><th>Vendable</th></tr></thead><tbody>${rows.map(r => `<tr><td>${echapperHTML(String(r.boutique || ""))}</td><td>${Number(r.stockPhysique || 0).toLocaleString("fr-FR")}</td><td>${Number(r.stockReserve || 0).toLocaleString("fr-FR")}</td><td>${Number(r.stockNonVendable || 0).toLocaleString("fr-FR")}</td><td>${Number(r.stockVendable || 0).toLocaleString("fr-FR")}</td></tr>`).join("")}</tbody></table></div>` : "Aucun stock par boutique disponible.";
+    } catch (error) {
+        if (document.getElementById("product-view-modal")?.dataset.productId === idProduit) {
+            target.textContent = error.message || "Impossible de charger la répartition du stock.";
+        }
+    }
 }
 
 
 
+
+const affectationsProduitEnCours = new Set();
+let ficheAffectationsProduit = null;
+
+async function chargerAffectationsBoutiquesProduit(idProduit, message = "") {
+    const section = document.getElementById("view-product-assignments");
+    if (!section) return;
+    const fiche = { idProduit, boutiques: [] };
+    ficheAffectationsProduit = fiche;
+    const liste = section.querySelector(".product-assignment-list");
+    const confirmation = section.querySelector(".product-assignment-confirmation");
+    const statut = section.querySelector(".product-assignment-message");
+    liste.replaceChildren();
+    confirmation.hidden = true;
+    statut.classList.remove("is-error");
+    statut.textContent = "Chargement des affectations…";
+    try {
+        const resultat = await apiGet("getAffectationsBoutiquesProduit", { idProduit });
+        if (!resultat?.success) throw new Error(resultat?.message || "Affectations indisponibles.");
+        if (fiche !== ficheAffectationsProduit) return;
+        fiche.boutiques = resultat.data || [];
+        const peutModifier = peutProduit("modifier");
+        const remplacementPossible = fiche.boutiques.some(b => b.boutiqueActive && !b.affectationActive);
+        liste.innerHTML = fiche.boutiques.map(boutique => {
+            const { idBoutique, nom, boutiqueActive, affectationActive, idAffectation } = boutique;
+            const bouton = (operation, libelle) => `<button type="button" class="btn-secondary" data-assignment-action="${operation}" data-store-id="${echapperHTML(idBoutique)}">${libelle}</button>`;
+            const actions = [];
+            if (peutModifier && affectationActive) {
+                actions.push(bouton("retirer", "Retirer"));
+                if (remplacementPossible) actions.push(bouton("remplacer", "Remplacer"));
+            } else if (peutModifier && boutiqueActive) {
+                actions.push(idAffectation ? bouton("retablir", "Rétablir") : bouton("ajouter", "Ajouter"));
+            }
+            const etat = affectationActive ? "Affectée" : idAffectation ? "Retirée" : "Non affectée";
+            return `<li class="product-assignment-row">
+                <div class="product-assignment-details"><strong>${echapperHTML(nom)}</strong>
+                <span class="product-assignment-status" data-assigned="${affectationActive}">${etat}</span>
+                ${boutiqueActive ? "" : '<span class="product-assignment-status">Boutique inactive</span>'}</div>
+                <div class="product-assignment-actions">${actions.join("")}</div>
+            </li>`;
+        }).join("");
+        statut.textContent = message || (fiche.boutiques.length ? "" : "Aucune boutique.");
+    } catch (error) {
+        if (fiche !== ficheAffectationsProduit) return;
+        statut.classList.add("is-error");
+        statut.textContent = (message ? message + " " : "") + (error.message || "Impossible de charger les affectations.");
+    }
+}
+
+function initialiserAffectationsBoutiquesProduit() {
+    const section = document.getElementById("view-product-assignments");
+    if (!section) return;
+    const confirmation = section.querySelector(".product-assignment-confirmation");
+    const statut = section.querySelector(".product-assignment-message");
+    const libelles = {
+        ajouter: ["Ajouter l’affectation", "Ajouter"],
+        retirer: ["Retirer l’affectation", "Retirer"],
+        remplacer: ["Remplacer l’affectation", "Remplacer"],
+        retablir: ["Rétablir l’affectation", "Rétablir"]
+    };
+    section.addEventListener("click", event => {
+        const bouton = event.target.closest("[data-assignment-action]");
+        const fiche = ficheAffectationsProduit;
+        if (!bouton || !fiche || affectationsProduitEnCours.has(fiche.idProduit) || !peutProduit("modifier")) return;
+        const operation = bouton.dataset.assignmentAction;
+        const boutique = fiche.boutiques.find(b => b.idBoutique === bouton.dataset.storeId);
+        if (!boutique || !libelles[operation]) return;
+        const [titre, libelle] = libelles[operation];
+        const destinations = fiche.boutiques.filter(b => b.boutiqueActive && !b.affectationActive && b !== boutique);
+        statut.textContent = "";
+        confirmation.innerHTML = `<p><strong>${titre}</strong> · ${echapperHTML(boutique.nom)}</p>
+            ${operation === "remplacer" ? `<label class="product-assignment-destination">Boutique de destination
+                <select><option value="">Choisir une boutique</option>${destinations.map(b =>
+                    `<option value="${echapperHTML(b.idBoutique)}">${echapperHTML(b.nom)}</option>`).join("")}</select></label>` : ""}
+            <p class="product-assignment-message is-error" role="alert" data-assignment-error></p>
+            <div class="product-assignment-actions">
+                <button type="button" class="btn-secondary" data-assignment-cancel>Annuler</button>
+                <button type="button" class="btn-primary" data-assignment-submit>
+                    <span data-assignment-label>${libelle}</span>
+                    <span class="product-assignment-spinner" aria-hidden="true" hidden></span>
+                </button>
+            </div>`;
+        confirmation.hidden = false;
+        const select = confirmation.querySelector("select");
+        const valider = confirmation.querySelector("[data-assignment-submit]");
+        const annuler = confirmation.querySelector("[data-assignment-cancel]");
+        const spinner = valider.querySelector(".product-assignment-spinner");
+        const erreurAction = confirmation.querySelector("[data-assignment-error]");
+        if (select) {
+            valider.disabled = true;
+            select.addEventListener("change", () => { valider.disabled = !select.value; });
+        }
+        annuler.addEventListener("click", () => {
+            confirmation.hidden = true;
+            bouton.focus();
+        });
+        valider.addEventListener("click", async () => {
+            if (affectationsProduitEnCours.has(fiche.idProduit) || (select && !select.value) || !peutProduit("modifier")) return;
+            affectationsProduitEnCours.add(fiche.idProduit);
+            const controles = Array.from(section.querySelectorAll("button, select")).filter(el => !el.disabled);
+            controles.forEach(el => { el.disabled = true; });
+            spinner.hidden = false;
+            valider.setAttribute("aria-busy", "true");
+            statut.classList.remove("is-error");
+            statut.textContent = "Enregistrement…";
+            erreurAction.textContent = "";
+            try {
+                const resultat = await apiPost("affecterProduitBoutique", {
+                    operation, idProduit: fiche.idProduit, idBoutique: boutique.idBoutique,
+                    idBoutiqueDestination: select?.value || ""
+                });
+                if (!resultat?.success) throw new Error(resultat?.message || "Modification impossible.");
+                if (ficheAffectationsProduit?.idProduit === fiche.idProduit) {
+                    await chargerAffectationsBoutiquesProduit(fiche.idProduit, resultat.message || "Affectations actualisées.");
+                }
+            } catch (error) {
+                if (fiche === ficheAffectationsProduit) {
+                    statut.textContent = "";
+                    erreurAction.textContent = error.message || "Modification impossible.";
+                }
+            } finally {
+                affectationsProduitEnCours.delete(fiche.idProduit);
+                controles.forEach(el => { el.disabled = false; });
+                spinner.hidden = true;
+                valider.removeAttribute("aria-busy");
+            }
+        });
+        (select || annuler).focus();
+    });
+}
 
 async function prechargerStockProduitsSilencieusement(options = {}) {
     const forcerActualisation = options.forcerActualisation === true;
@@ -4991,7 +5194,7 @@ function initialiserHeaderProduits() {
     initialiserRechercheHeaderProduits();
     initialiserNotificationsProduits();
     initialiserMenuProfilProduits();
-    initialiserDeconnexionProduits();
+
 }
 
 
@@ -5048,37 +5251,6 @@ function initialiserRechercheHeaderProduits() {
 }
 
 
-function initialiserNotificationsProduits() {
-
-    const bouton =
-        document.getElementById("notification-button");
-
-    const panneau =
-        document.getElementById("notification-panel");
-
-    if (!bouton || !panneau) {
-        return;
-    }
-
-    bouton.addEventListener("click", event => {
-
-        event.stopPropagation();
-
-        const ouvrir = panneau.hidden;
-
-        fermerMenusHeaderProduits();
-
-        panneau.hidden = !ouvrir;
-        bouton.setAttribute(
-            "aria-expanded",
-            ouvrir ? "true" : "false"
-        );
-    });
-
-    panneau.addEventListener("click", event => {
-        event.stopPropagation();
-    });
-}
 
 
 function initialiserMenuProfilProduits() {
@@ -5159,46 +5331,6 @@ function fermerMenusHeaderProduits() {
 }
 
 
-function initialiserDeconnexionProduits() {
-
-    const bouton =
-        document.getElementById("logout-button");
-
-    if (!bouton) {
-        return;
-    }
-
-    bouton.addEventListener("click", event => {
-
-        event.preventDefault();
-
-        fermerMenusHeaderProduits();
-
-        try {
-            if (typeof logoutUser === "function") {
-                logoutUser();
-            } else {
-                sessionStorage.clear();
-
-                [
-                    "user",
-                    "utilisateur",
-                    "currentUser",
-                    "authUser",
-                    "isAuthenticated",
-                    "token",
-                    "authToken"
-                ].forEach(cle => localStorage.removeItem(cle));
-            }
-        } catch (error) {
-            console.warn("Erreur pendant la déconnexion :", error);
-        }
-
-        window.setTimeout(() => {
-            window.location.replace("connexion.html");
-        }, 50);
-    });
-}
 
 /* ===========================================================
    NOTIFICATIONS DU HEADER
@@ -5964,8 +6096,9 @@ function exporterProduits(format) {
 }
 
 
-function exporterProduitsExcel(donnees) {
+async function exporterProduitsExcel(donnees) {
 
+    await chargerBibliothequeExport("excel");
     if (typeof XLSX === "undefined") {
         alert("La bibliothèque Excel n'est pas disponible.");
         return;
@@ -6025,10 +6158,10 @@ function exporterProduitsCSV(donnees) {
 }
 
 
-function exporterProduitsPDF(donnees) {
+async function exporterProduitsPDF(donnees) {
 
-    const jsPDF =
-        window.jspdf?.jsPDF;
+    const bibliothequePrete = await chargerBibliothequeExport("pdf");
+    const jsPDF = bibliothequePrete ? window.jspdf.jsPDF : null;
 
     if (!jsPDF) {
         alert("La bibliothèque PDF n'est pas disponible.");
@@ -6289,16 +6422,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if(!e.target.closest(".header .search-box")&&!e.target.closest(".header .notification-menu")){closeSearch();closeNotif();}
     });
 
-    /* Déconnexion : efface aussi visibl_user, puis replace pour empêcher le retour par URL. */
-    q("#logout-button")?.addEventListener("click",e=>{
-        e.preventDefault(); e.stopImmediatePropagation();
-        try{if(typeof logoutUser==="function") logoutUser();}catch(_){}
-        try{
-            sessionStorage.clear();
-            ["visibl_user","user","utilisateur","currentUser","authUser","isAuthenticated","token","authToken"].forEach(k=>localStorage.removeItem(k));
-        }catch(_){}
-        location.replace("connexion.html");
-    },true);
 
     /* Actions globales : reprend les boutons existants sans changer leurs handlers. */
     const menu=q("#products-main-actions-dropdown");
